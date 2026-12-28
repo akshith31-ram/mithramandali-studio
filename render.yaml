@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: mithramandali-studio-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements-cloud.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: STUDIO_RUNTIME
+        value: cloud
+      - key: STUDIO_ACCESS_PIN
+        sync: false
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: STUDIO_CORS_ORIGINS
+        sync: false

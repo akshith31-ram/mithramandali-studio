@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" class="dark" data-palette="mithra-obsidian" data-fonts="editorial-cinema" data-glass-mode="clear">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0A0B0E" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" href="/brand_logo.png" />
+    <link rel="apple-touch-icon" href="/brand_logo.png" />
+    <title>MITHRAMANDALI STUDIO — Filmmaking Pre-Production Workspace</title>
+    <script>
+      (function () {
+        try {
+          var p = localStorage.getItem('mm_palette');
+          var f = localStorage.getItem('mm_fonts');
+          var g = localStorage.getItem('mm_glass_mode');
+          var root = document.documentElement;
+          if (p) {
+            root.setAttribute('data-palette', p);
+            root.classList.remove('dark', 'light');
+            root.classList.add(p === 'archival-paper' ? 'light' : 'dark');
+          }
+          if (f) root.setAttribute('data-fonts', f);
+          if (g === 'liquid') g = 'clear';
+          if (g === 'subtle') g = 'tinted';
+          if (g === 'clear' || g === 'tinted' || g === 'solid') {
+            root.setAttribute('data-glass-mode', g);
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      html, body { margin: 0; padding: 0; background: #0A0B0E; }
+      html.light, html.light body { background: #F5F2EB; }
+      @keyframes mmSplashBeam {
+        0% { transform: translateX(-65%); }
+        100% { transform: translateX(165%); }
+      }
+      #mm-boot-splash {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: #0A0B0E;
+        color: #F4EFE6;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+        user-select: none;
+        overflow: hidden;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      html.light #mm-boot-splash {
+        background: #F5F2EB;
+        color: #1A1815;
+      }
+      .mm-splash-logo {
+        width: min(65vw, 940px);
+        max-height: 60vh;
+        height: auto;
+        aspect-ratio: 987 / 412;
+        object-fit: contain;
+        display: block;
+        background: transparent;
+        border: none;
+        box-shadow: none;
+      }
+      .mm-splash-beam-track {
+        margin-top: 28px;
+        width: min(320px, 50vw);
+        height: 2px;
+        border-radius: 9999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+        position: relative;
+      }
+      html.light .mm-splash-beam-track { background: rgba(20, 18, 15, 0.14); }
+      .mm-splash-beam {
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: 100%;
+        width: 58%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, transparent, #D8B064 38%, #C43038 72%, transparent);
+        animation: mmSplashBeam 1.65s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+      }
+      .mm-splash-status {
+        margin-top: 14px;
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 11px;
+        line-height: 1.4;
+        letter-spacing: 0.06em;
+        opacity: 0.68;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .mm-splash-beam { animation: none !important; width: 100%; transform: none; opacity: 0.7; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="mm-boot-splash" aria-label="Loading Mithramandali Studio">
+      <img src="/brand_logo.png" alt="MITHRAMANDALI STUDIO" width="987" height="412" class="mm-splash-logo" draggable="false" />
+      <div class="mm-splash-beam-track" aria-hidden="true"><div class="mm-splash-beam"></div></div>
+      <div class="mm-splash-status">ROLLING...</div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

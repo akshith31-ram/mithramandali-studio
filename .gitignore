@@ -1,0 +1,30 @@
+# Secrets & environment variables
+.env
+.env.*
+.env.local
+backend/.env
+frontend/.env
+
+# Local user data, SQLite databases, backups, logs, and OAuth tokens
+*.db
+*.db-wal
+*.db-shm
+backups/
+logs/
+data/database/*.db*
+data/database/*tokens*.json
+data/database/*google_workspace*.json
+data/database/app_settings.json
+studio_home.json
+
+# Python & Node build artifacts
+backend/.venv/
+backend/__pycache__/
+**/__pycache__/
+.pytest_cache/
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+frontend/src_backup_*/
+frontend/*.backup_*.tsx
