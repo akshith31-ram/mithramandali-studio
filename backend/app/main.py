@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,8 +12,9 @@ from fastapi.staticfiles import StaticFiles
 
 import app.config as app_cfg
 from app.config import ensure_studio_directories, get_studio_logger
-from app.database import engine
+from app.database import SessionLocal, engine
 from app.models import Base
+from app.models.project import Project
 from app.routers import (
     ai_copilot,
     assets_exports_search,
@@ -35,7 +37,12 @@ from app.routers import (
 )
 from app.services.dual_script_db import ensure_dual_script_tables
 from app.services.startup_backup_service import run_startup_backup
-from app.services.turso_sync import is_turso_configured, schedule_background_push, sync_all
+from app.services.turso_sync import (
+    get_last_sync_status_label,
+    is_turso_configured,
+    schedule_background_push,
+    sync_all,
+)
 
 FRONTEND_DIST = app_cfg.STUDIO_ROOT / "frontend" / "dist"
 
@@ -51,6 +58,7 @@ def get_access_pin() -> str:
 
 def get_cors_origins() -> list[str]:
     base = [
+        "https://mithramandali-studio.onrender.com",
         "http://127.0.0.1:5173",
         "http://localhost:5173",
         "http://127.0.0.1:4173",
@@ -75,10 +83,19 @@ async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
     ensure_dual_script_tables()
     run_startup_backup()
-    if get_runtime_mode() == "cloud" and is_turso_configured():
+    runtime = get_runtime_mode()
+    if (runtime == "cloud" or is_turso_configured()) and is_turso_configured():
         try:
-            logger.info("Cloud mode: pulling latest studio data from Turso...")
-            sync_all()
+            logger.info("Startup Turso sync/pull starting (runtime=%s)...", runtime)
+            result = await asyncio.to_thread(sync_all)
+            if result.get("ok"):
+                logger.info(
+                    "Startup Turso sync complete: pushed=%s pulled=%s",
+                    result.get("pushed_count", 0),
+                    result.get("pulled_count", 0),
+                )
+            else:
+                logger.warning("Startup Turso sync reported error: %s", result.get("error"))
         except Exception as exc:
             logger.warning("Startup Turso sync skipped: %s", exc)
     yield
@@ -98,7 +115,7 @@ app.add_middleware(
     allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["*", "X-Studio-Pin", "Content-Type", "Authorization"],
 )
 
 
@@ -123,7 +140,6 @@ async def cloud_pin_guard(request: Request, call_next):
         and path.startswith("/api/")
         and not path.startswith("/api/sync")
         and response.status_code < 400
-        and get_runtime_mode() == "cloud"
         and is_turso_configured()
     ):
         schedule_background_push(1.5)
@@ -152,14 +168,26 @@ app.include_router(sync.router)
 @app.get("/api/health")
 def health_check():
     runtime = get_runtime_mode()
+    project_count = 0
+    try:
+        db = SessionLocal()
+        try:
+            project_count = int(db.query(Project).count())
+        finally:
+            db.close()
+    except Exception:
+        project_count = 0
     return {
         "ok": True,
         "runtime": runtime,
         "gpu_available": runtime == "desktop",
+        "turso_configured": is_turso_configured(),
+        "project_count": project_count,
+        "pin_required": bool(runtime == "cloud" and get_access_pin()),
+        "last_sync_status": get_last_sync_status_label(),
         "status": "ok",
         "app": "MITHRAMANDALI STUDIO",
         "local_first": runtime == "desktop",
-        "data_root": str(app_cfg.DATA_ROOT),
         "frontend_bundled": (FRONTEND_DIST / "index.html").exists(),
     }
 

@@ -24,13 +24,14 @@ import {
   Palette,
   PanelBottom,
   Plus,
+  RefreshCw,
   Search,
   Settings as SettingsIcon,
   Sparkles,
   Sun,
   X,
 } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, fetchRuntimeHealth, getStudioPin } from '@/lib/api';
 import {
   applyGlassMode,
   applyThemeTokens,
@@ -130,6 +131,8 @@ export const App: React.FC = () => {
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [pinLocked, setPinLocked] = useState(false);
+  const [cloudWakeState, setCloudWakeState] = useState<'ok' | 'waking'>('ok');
+  const [retryingWake, setRetryingWake] = useState(false);
 
   useEffect(() => {
     const onPinReq = () => setPinLocked(true);
@@ -204,11 +207,41 @@ export const App: React.FC = () => {
   const loadProjects = async (preferredId?: string | null) => {
     const list = await apiFetch<Project[]>('/api/projects?archived=active');
     setProjects(list);
+    setCloudWakeState('ok');
     const savedId = preferredId || localStorage.getItem('mm_active_project_id');
     const chosen = list.find((p) => p.id === savedId) || list[0] || null;
     setActiveProject(chosen);
     if (chosen) localStorage.setItem('mm_active_project_id', chosen.id);
   };
+
+  const retryCloudLoad = React.useCallback(async () => {
+    setRetryingWake(true);
+    try {
+      const health = await fetchRuntimeHealth(true);
+      if (health.pin_required && !getStudioPin()) {
+        setPinLocked(true);
+        return;
+      }
+      await loadProjects();
+      setBootStatus('Local SQLite ready');
+    } catch (err) {
+      if (err && typeof err === 'object' && 'status' in err && (err as { status?: number }).status === 401) {
+        setPinLocked(true);
+        return;
+      }
+      setCloudWakeState('waking');
+    } finally {
+      setRetryingWake(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (cloudWakeState !== 'waking' || pinLocked) return;
+    const timer = window.setInterval(() => {
+      void retryCloudLoad();
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [cloudWakeState, pinLocked, retryCloudLoad]);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has('google_oauth')) {
@@ -223,9 +256,23 @@ export const App: React.FC = () => {
         setBootReady(true);
       }
     };
+    fetchRuntimeHealth(true)
+      .then((health) => {
+        if (health.pin_required && !getStudioPin()) {
+          setPinLocked(true);
+        }
+      })
+      .catch(() => {});
     loadProjects()
       .then(() => markSettled(true))
-      .catch(() => markSettled(false));
+      .catch((err) => {
+        if (err && typeof err === 'object' && 'status' in err && (err as { status?: number }).status === 401) {
+          setPinLocked(true);
+        } else {
+          setCloudWakeState('waking');
+        }
+        markSettled(false);
+      });
     apiFetch<AppSettings>('/api/settings')
       .then((cfg) => {
         const pal = (cfg.palette as PaletteId) || (cfg.theme === 'light' ? 'archival-paper' : 'mithra-obsidian');
@@ -479,19 +526,6 @@ export const App: React.FC = () => {
               "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
           }}
         />
-
-        {/* Mobile Hamburger Trigger (< md only — desktop stays 100% identical) */}
-        {!zenMode && (
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(true)}
-            aria-label="Open navigation menu"
-            data-testid="mobile-nav-hamburger"
-            className="md:hidden fixed top-3 left-3 z-40 h-9 w-9 rounded-full border border-[var(--lg-border)] bg-[var(--lg-sidebar-bg)] backdrop-blur-md flex items-center justify-center text-[var(--text-primary)] shadow-lg cursor-pointer"
-          >
-            <Menu className="w-4 h-4" />
-          </button>
-        )}
 
         {/* Mobile Drawer Backdrop */}
         {mobileNavOpen && (
@@ -751,39 +785,50 @@ export const App: React.FC = () => {
           )}
 
           {!zenMode && (
-          <header className="absolute top-0 left-0 right-0 z-30 flex flex-wrap items-center justify-between gap-2.5 px-1 py-0.5 pointer-events-none">
-            {/* Capsule Group 1: Active Slate Selector (leading) */}
-            <div className="pointer-events-auto lg-toolbar-capsule h-10 pl-3.5 pr-1.5 flex items-center gap-2 min-w-0 max-w-xs">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] hidden lg:inline shrink-0">
-                Slate
-              </span>
-              <select
-                aria-label="Active Project Slate"
-                className="h-7 min-w-[130px] max-w-[220px] bg-transparent text-xs font-medium text-[var(--text-primary)] truncate focus:outline-none cursor-pointer pr-1"
-                value={activeProject?.id || ''}
-                onChange={(e) => {
-                  const found = projects.find((p) => p.id === e.target.value);
-                  if (found) selectProject(found);
-                }}
+          <header className="relative md:absolute md:top-0 md:left-0 md:right-0 z-30 flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 md:gap-2.5 px-1 pt-0.5 pb-1.5 md:py-0.5 shrink-0 pointer-events-auto md:pointer-events-none">
+            {/* Row 1 on mobile: Hamburger + Active Slate Selector (leading) */}
+            <div className="pointer-events-auto flex items-center gap-2 w-full md:w-auto min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open navigation menu"
+                data-testid="mobile-nav-hamburger"
+                className="md:hidden shrink-0 h-10 w-10 rounded-full border border-[var(--lg-border)] bg-[var(--lg-sidebar-bg)] backdrop-blur-md flex items-center justify-center text-[var(--text-primary)] shadow-lg cursor-pointer"
               >
-                {projects.length === 0 ? (
-                  <option value="">No active projects</option>
-                ) : (
-                  projects.map((p) => (
-                    <option
-                      key={p.id}
-                      value={p.id}
-                      className={theme === 'light' ? 'bg-[#faf7f0] text-[#17181c]' : 'bg-[var(--bg-surface)] text-[#f5f3ef]'}
-                    >
-                      {p.title} ({p.project_type})
-                    </option>
-                  ))
-                )}
-              </select>
+                <Menu className="w-4 h-4" />
+              </button>
+              <div className="lg-toolbar-capsule h-10 pl-3.5 pr-1.5 flex items-center gap-2 flex-1 md:flex-none min-w-0 md:max-w-xs">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] hidden lg:inline shrink-0">
+                  Slate
+                </span>
+                <select
+                  aria-label="Active Project Slate"
+                  className="h-7 w-full min-w-[110px] md:min-w-[130px] max-w-[220px] bg-transparent text-xs font-medium text-[var(--text-primary)] truncate focus:outline-none cursor-pointer pr-1"
+                  value={activeProject?.id || ''}
+                  onChange={(e) => {
+                    const found = projects.find((p) => p.id === e.target.value);
+                    if (found) selectProject(found);
+                  }}
+                >
+                  {projects.length === 0 ? (
+                    <option value="">{cloudWakeState === 'waking' ? 'Waking Cloud Studio…' : 'No active projects'}</option>
+                  ) : (
+                    projects.map((p) => (
+                      <option
+                        key={p.id}
+                        value={p.id}
+                        className={theme === 'light' ? 'bg-[#faf7f0] text-[#17181c]' : 'bg-[var(--bg-surface)] text-[#f5f3ef]'}
+                      >
+                        {p.title} ({p.project_type})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
             </div>
 
-            {/* Flexible Spacer + Right Capsule Groups (ToolbarSpacer) */}
-            <div className="pointer-events-auto flex items-center gap-2.5 shrink-0 flex-wrap">
+            {/* Flexible Spacer + Right Capsule Groups (dedicated non-overlapping scrollable row on < md) */}
+            <div className="pointer-events-auto flex items-center gap-2 md:gap-2.5 w-full md:w-auto overflow-x-auto no-scrollbar md:overflow-visible shrink-0 flex-nowrap md:flex-wrap pb-0.5 md:pb-0">
               {/* Capsule Group 2: Command / Search */}
               <button
                 type="button"
@@ -912,7 +957,7 @@ export const App: React.FC = () => {
 
           {/* TOP LimelightNav "Drop of Ink" Glass Dock (11 active project modules only) */}
           {!zenMode && PROJECT_SCOPED_MODULES.has(activeModule) && activeModule !== 'projects' && (
-            <div className="relative z-30 mt-[56px] pt-2 pb-2 px-3 flex justify-center shrink-0">
+            <div className="relative z-30 mt-0 md:mt-[56px] pt-2 pb-2 px-3 flex justify-center shrink-0">
               <div className="max-w-full overflow-x-auto no-scrollbar pb-1">
                 <LimelightNav
                   activeIndex={Math.max(
@@ -954,10 +999,29 @@ export const App: React.FC = () => {
                 : PROJECT_SCOPED_MODULES.has(activeModule) && activeModule !== 'projects'
                   ? 'pt-2 pb-6'
                   : quickDockEnabled
-                    ? 'pt-[58px] pb-20'
-                    : 'pt-[58px] pb-6'
+                    ? 'pt-2 md:pt-[58px] pb-20'
+                    : 'pt-2 md:pt-[58px] pb-6'
             }`}
           >
+            {cloudWakeState === 'waking' && activeModule !== 'dashboard' && (
+              <div
+                data-testid="cloud-wakeup-banner"
+                className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/35 bg-[#12141A]/90 px-4 py-2.5 text-xs text-[#F5F2EB] shadow-lg backdrop-blur-md"
+              >
+                <div className="flex items-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 text-[#D4AF37] animate-spin shrink-0" />
+                  <span>Waking up Cloud Studio… Connecting to backend (~30–60s on free tier).</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void retryCloudLoad()}
+                  disabled={retryingWake}
+                  className="rounded-full border border-[#D4AF37]/45 bg-[#D4AF37]/15 px-3 py-1 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/25 disabled:opacity-50 cursor-pointer"
+                >
+                  {retryingWake ? 'Checking…' : 'Retry'}
+                </button>
+              </div>
+            )}
             <motion.div
               key={activeModule}
               initial={{ opacity: 0, y: 6 }}
@@ -972,6 +1036,8 @@ export const App: React.FC = () => {
                   onProjectsChanged={() => loadProjects(activeProject?.id)}
                   onOpenCommandPalette={() => setSearchOpen(true)}
                   pinNoteFocusSeq={pinNoteFocusSeq}
+                  cloudWaking={cloudWakeState === 'waking'}
+                  onRetryWakeup={() => void retryCloudLoad()}
                 />
               )}
               <Suspense fallback={null}>

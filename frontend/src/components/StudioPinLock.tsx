@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Lock } from 'lucide-react';
-import { setStudioPin } from '@/lib/api';
+import { resolveApiUrl, setStudioPin } from '@/lib/api';
 
 interface StudioPinLockProps {
   onUnlocked: () => void;
@@ -27,8 +27,7 @@ export const StudioPinLock: React.FC<StudioPinLockProps> = ({ onUnlocked }) => {
     setError('');
     try {
       setStudioPin(clean);
-      const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-      const resp = await fetch(`${base}/api/projects`, {
+      const resp = await fetch(resolveApiUrl('/api/projects'), {
         headers: { 'X-Studio-Pin': clean },
       });
       if (resp.status === 401) {

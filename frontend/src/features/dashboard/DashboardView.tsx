@@ -17,6 +17,7 @@ import {
   Music2,
   Network,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -43,6 +44,8 @@ interface Props {
   onProjectsChanged: () => void;
   onOpenCommandPalette?: () => void;
   pinNoteFocusSeq?: number;
+  cloudWaking?: boolean;
+  onRetryWakeup?: () => void;
 }
 
 const BINDER_TINTS = [
@@ -81,6 +84,8 @@ export const DashboardView: React.FC<Props> = ({
   onSelectProject,
   onNavigate,
   onProjectsChanged,
+  cloudWaking = false,
+  onRetryWakeup,
 }) => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [activities, setActivities] = useState<ActivityLogItem[]>([]);
@@ -88,6 +93,7 @@ export const DashboardView: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'active'>('all');
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [expandedBinderId, setExpandedBinderId] = useState<string | null>(null);
   const [openBinderId, setOpenBinderId] = useState<string | null>(null);
@@ -185,6 +191,7 @@ export const DashboardView: React.FC<Props> = ({
       ]);
       const list = projList || [];
       setProjects(list);
+      setLoadFailed(false);
       setActivities(dash?.activities || []);
 
       // Load optional local storyboard/poster thumbnail for each project's VISUALS sheet
@@ -208,6 +215,8 @@ export const DashboardView: React.FC<Props> = ({
         if (item) nextThumbs[item[0]] = item[1];
       }
       setThumbsByProject(nextThumbs);
+    } catch {
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -216,6 +225,15 @@ export const DashboardView: React.FC<Props> = ({
   useEffect(() => {
     loadLibrary();
   }, [loadLibrary]);
+
+  useEffect(() => {
+    if (!loadFailed && !cloudWaking) return;
+    if (projects.length > 0) return;
+    const timer = window.setInterval(() => {
+      void loadLibrary();
+    }, 9000);
+    return () => window.clearInterval(timer);
+  }, [loadFailed, cloudWaking, projects.length, loadLibrary]);
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -540,6 +558,29 @@ export const DashboardView: React.FC<Props> = ({
               })}
             </div>
           </>
+        ) : cloudWaking || loadFailed ? (
+          <div
+            data-testid="dashboard-cloud-wakeup"
+            className="flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-2xl border border-[#D4AF37]/30 bg-[#12141A]/75 px-6 py-8 text-center backdrop-blur-sm"
+          >
+            <RefreshCw className="w-6 h-6 text-[#D4AF37] animate-spin" />
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-[#F5F2EB]">Waking up Cloud Studio…</p>
+              <p className="text-xs text-[var(--text-muted)] max-w-sm">
+                Connecting to the studio server and syncing your latest projects from Turso. Free-tier instances can take 30–60s to wake up.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void loadLibrary();
+                onRetryWakeup?.();
+              }}
+              className="rounded-full border border-[#D4AF37]/45 bg-[#D4AF37]/15 px-4 py-1.5 text-xs font-medium text-[#D4AF37] hover:bg-[#D4AF37]/25 cursor-pointer"
+            >
+              Retry Now
+            </button>
+          </div>
         ) : (
           <div className="flex min-h-[280px] flex-col items-center justify-center gap-3 text-center">
             <p className="text-sm text-[var(--text-muted)]">No script binders yet.</p>

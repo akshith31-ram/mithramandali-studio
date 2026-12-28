@@ -1,8 +1,14 @@
 const PIN_STORAGE_KEY = 'mm_studio_pin';
 
+const DEFAULT_RENDER_API_BASE = 'https://mithramandali-studio-api.onrender.com';
+
 export function getApiBaseUrl(): string {
-  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim();
-  return configured ? configured.replace(/\/+$/, '') : '';
+  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com')) {
+    return DEFAULT_RENDER_API_BASE;
+  }
+  return '';
 }
 
 export function resolveApiUrl(url: string): string {
@@ -32,24 +38,36 @@ export interface RuntimeHealth {
   ok: boolean;
   runtime: 'desktop' | 'cloud';
   gpu_available: boolean;
+  turso_configured?: boolean;
+  project_count?: number;
+  pin_required?: boolean;
+  last_sync_status?: string | null;
 }
 
 let cachedHealth: RuntimeHealth | null = null;
-export async function fetchRuntimeHealth(): Promise<RuntimeHealth> {
-  if (cachedHealth) return cachedHealth;
+export async function fetchRuntimeHealth(forceRefresh = false): Promise<RuntimeHealth> {
+  if (cachedHealth && !forceRefresh) return cachedHealth;
   try {
     const resp = await fetch(resolveApiUrl('/api/health'));
     if (resp.ok) {
       const data = await resp.json();
-      cachedHealth = {
+      const health: RuntimeHealth = {
         ok: Boolean(data.ok ?? data.status === 'ok'),
         runtime: data.runtime === 'cloud' ? 'cloud' : 'desktop',
         gpu_available: Boolean(data.gpu_available ?? data.runtime !== 'cloud'),
+        turso_configured: Boolean(data.turso_configured),
+        project_count: typeof data.project_count === 'number' ? data.project_count : undefined,
+        pin_required: Boolean(data.pin_required),
+        last_sync_status: data.last_sync_status ?? null,
       };
-      return cachedHealth;
+      cachedHealth = health;
+      if (health.pin_required && !getStudioPin() && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('mm:pin-required'));
+      }
+      return health;
     }
   } catch {
-    // offline fallback assumes desktop
+    // caller handles wake-up / offline fallback
   }
   return { ok: false, runtime: 'desktop', gpu_available: true };
 }

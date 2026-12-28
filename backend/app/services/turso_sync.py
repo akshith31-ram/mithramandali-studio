@@ -4,6 +4,7 @@ import datetime as dt
 import os
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ SYNC_TABLES: list[str] = [
 _SYNC_LOCK = threading.Lock()
 _PUSH_TIMER: threading.Timer | None = None
 _PUSH_TIMER_LOCK = threading.Lock()
+_LAST_SYNC_MONO: float | None = None
 
 _SYNC_STATE: dict[str, Any] = {
     "last_synced_at": None,
@@ -86,6 +88,22 @@ def get_sync_status() -> dict[str, Any]:
             "status": _SYNC_STATE["status"],
             "error": _SYNC_STATE["error"],
         }
+
+
+def seconds_since_last_sync() -> float | None:
+    with _SYNC_LOCK:
+        if _LAST_SYNC_MONO is None:
+            return None
+        return max(0.0, time.monotonic() - _LAST_SYNC_MONO)
+
+
+def get_last_sync_status_label() -> str | None:
+    with _SYNC_LOCK:
+        if _SYNC_STATE["status"] in ("syncing", "error"):
+            return str(_SYNC_STATE["status"])
+        if _SYNC_STATE["last_synced_at"]:
+            return "synced"
+        return None
 
 
 def _encode_turso_arg(value: Any) -> dict[str, Any]:
@@ -293,9 +311,11 @@ def sync_all() -> dict[str, Any]:
             "error": "Turso sync is not configured.",
         }
 
+    global _LAST_SYNC_MONO
     with _SYNC_LOCK:
         _SYNC_STATE["status"] = "syncing"
         _SYNC_STATE["error"] = None
+        _LAST_SYNC_MONO = time.monotonic()
 
     pushed_total = 0
     pulled_total = 0

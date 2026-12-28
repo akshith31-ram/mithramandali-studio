@@ -59,6 +59,12 @@ from app.services.storage import (
     resolve_project_subpath,
     save_uploaded_file,
 )
+from app.services.turso_sync import (
+    get_runtime_mode as get_sync_runtime_mode,
+    is_turso_configured,
+    seconds_since_last_sync,
+    sync_all,
+)
 
 router = APIRouter(prefix="/api", tags=["projects"])
 
@@ -186,6 +192,16 @@ def list_projects(
     q: str = "",
     db: Session = Depends(get_db),
 ):
+    # On-demand cloud hydration guard if Render booted empty or woke up before sync finished
+    if get_sync_runtime_mode() == "cloud" and is_turso_configured():
+        total_local = db.query(Project).count()
+        elapsed = seconds_since_last_sync()
+        if total_local == 0 and (elapsed is None or elapsed >= 30.0):
+            try:
+                sync_all()
+                db.expire_all()
+            except Exception:
+                pass
     query = db.query(Project)
     if archived == "active":
         query = query.filter(Project.is_archived == False)  # noqa: E712
