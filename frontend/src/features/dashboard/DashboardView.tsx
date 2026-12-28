@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiFetch, mediaUrl } from '@/lib/api';
+import { apiFetch, mediaUrl, readCachedProjects, writeCachedProjects } from '@/lib/api';
 import {
   ActivityLogItem,
   DashboardData,
@@ -87,12 +87,12 @@ export const DashboardView: React.FC<Props> = ({
   cloudWaking = false,
   onRetryWakeup,
 }) => {
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<Project[]>(() => readCachedProjects<Project>());
   const [activities, setActivities] = useState<ActivityLogItem[]>([]);
   const [thumbsByProject, setThumbsByProject] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'active'>('all');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => readCachedProjects<Project>().length === 0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [expandedBinderId, setExpandedBinderId] = useState<string | null>(null);
@@ -183,7 +183,7 @@ export const DashboardView: React.FC<Props> = ({
   }, [activeProject?.id, expandedBinderId, clearBinderTimers]);
 
   const loadLibrary = useCallback(async () => {
-    setLoading(true);
+    setLoading((prev) => (readCachedProjects<Project>().length > 0 ? false : prev));
     try {
       const [projList, dash] = await Promise.all([
         apiFetch<Project[]>('/api/projects?archived=active'),
@@ -191,6 +191,7 @@ export const DashboardView: React.FC<Props> = ({
       ]);
       const list = projList || [];
       setProjects(list);
+      writeCachedProjects(list);
       setLoadFailed(false);
       setActivities(dash?.activities || []);
 
@@ -228,12 +229,11 @@ export const DashboardView: React.FC<Props> = ({
 
   useEffect(() => {
     if (!loadFailed && !cloudWaking) return;
-    if (projects.length > 0) return;
     const timer = window.setInterval(() => {
       void loadLibrary();
     }, 9000);
     return () => window.clearInterval(timer);
-  }, [loadFailed, cloudWaking, projects.length, loadLibrary]);
+  }, [loadFailed, cloudWaking, loadLibrary]);
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -429,6 +429,25 @@ export const DashboardView: React.FC<Props> = ({
         className="relative flex flex-col items-center gap-5"
         data-testid="inline-binder-shelf"
       >
+        {(cloudWaking || loadFailed) && projects.length > 0 && (
+          <div
+            data-testid="dashboard-reconnecting-pill"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/30 bg-[#12141A]/85 px-3 py-1 text-[11px] text-[#D4AF37] backdrop-blur-sm"
+          >
+            <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
+            <span>Reconnecting… showing cached binders</span>
+            <button
+              type="button"
+              onClick={() => {
+                void loadLibrary();
+                onRetryWakeup?.();
+              }}
+              className="ml-1 underline underline-offset-2 hover:text-[#F5F2EB] cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         {loading ? (
           <div className="flex min-h-[400px] items-center justify-center text-xs font-mono-time text-[var(--text-muted)]">
             Loading script binders…

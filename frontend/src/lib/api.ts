@@ -1,14 +1,60 @@
 const PIN_STORAGE_KEY = 'mm_studio_pin';
-
+const PROJECTS_CACHE_KEY = 'mm_cache_projects_v1';
 const DEFAULT_RENDER_API_BASE = 'https://mithramandali-studio-api.onrender.com';
 
 export function getApiBaseUrl(): string {
   const configured = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
-  if (configured) return configured;
-  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com')) {
-    return DEFAULT_RENDER_API_BASE;
+  const isRenderHost =
+    typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com');
+
+  if (isRenderHost) {
+    if (!configured) return DEFAULT_RENDER_API_BASE;
+    // Guard against corrupted markdown links, libsql:// URLs, localhost, or self-origin overrides
+    if (
+      /[\[\]()\s]/.test(configured) ||
+      configured.includes('....') ||
+      configured.toLowerCase().startsWith('libsql://')
+    ) {
+      return DEFAULT_RENDER_API_BASE;
+    }
+    try {
+      const parsed = new URL(configured);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host.includes('..') ||
+        parsed.origin === window.location.origin
+      ) {
+        return DEFAULT_RENDER_API_BASE;
+      }
+      return parsed.origin;
+    } catch {
+      return DEFAULT_RENDER_API_BASE;
+    }
   }
-  return '';
+
+  return configured;
+}
+
+export function readCachedProjects<T = unknown>(): T[] {
+  try {
+    const raw = localStorage.getItem(PROJECTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedProjects<T = unknown>(projects: T[]): void {
+  try {
+    localStorage.setItem(PROJECTS_CACHE_KEY, JSON.stringify(projects));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 export function resolveApiUrl(url: string): string {

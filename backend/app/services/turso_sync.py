@@ -63,8 +63,8 @@ def get_runtime_mode() -> str:
 
 
 def get_turso_config() -> tuple[str, str]:
-    raw_url = (os.environ.get("TURSO_DATABASE_URL") or "").strip()
-    token = (os.environ.get("TURSO_AUTH_TOKEN") or "").strip()
+    raw_url = (os.environ.get("TURSO_DATABASE_URL") or "").strip().strip('"').strip("'")
+    token = (os.environ.get("TURSO_AUTH_TOKEN") or "").strip().strip('"').strip("'")
     if raw_url.startswith("libsql://"):
         http_url = "https://" + raw_url[len("libsql://") :]
     elif raw_url.startswith("wss://"):
@@ -104,6 +104,21 @@ def get_last_sync_status_label() -> str | None:
         if _SYNC_STATE["last_synced_at"]:
             return "synced"
         return None
+
+
+def get_redacted_last_sync_error() -> str | None:
+    """Return a short, secret-free summary of the last Turso sync error (if any)."""
+    import re
+
+    with _SYNC_LOCK:
+        err = _SYNC_STATE.get("error")
+    if not err:
+        return None
+    s = str(err).strip()
+    s = re.sub(r"eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+", "[REDACTED_TOKEN]", s)
+    s = re.sub(r"Bearer\s+\S+", "Bearer [REDACTED]", s, flags=re.IGNORECASE)
+    s = re.sub(r"(?:libsql|wss|https?)://[^\s'\"`]+", "[REDACTED_URL]", s, flags=re.IGNORECASE)
+    return s[:160]
 
 
 def _encode_turso_arg(value: Any) -> dict[str, Any]:

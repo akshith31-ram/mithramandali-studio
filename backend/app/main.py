@@ -39,6 +39,7 @@ from app.services.dual_script_db import ensure_dual_script_tables
 from app.services.startup_backup_service import run_startup_backup
 from app.services.turso_sync import (
     get_last_sync_status_label,
+    get_redacted_last_sync_error,
     is_turso_configured,
     schedule_background_push,
     sync_all,
@@ -109,16 +110,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=get_cors_origins(),
-    allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*", "X-Studio-Pin", "Content-Type", "Authorization"],
-)
-
-
 @app.middleware("http")
 async def cloud_pin_guard(request: Request, call_next):
     if request.method == "OPTIONS":
@@ -144,6 +135,17 @@ async def cloud_pin_guard(request: Request, call_next):
     ):
         schedule_background_push(1.5)
     return response
+
+
+# Register CORSMiddleware LAST so Starlette runs it OUTERMOST (ensures 401/error responses include CORS headers)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_cors_origins(),
+    allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*", "X-Studio-Pin", "Content-Type", "Authorization"],
+)
 
 app.include_router(projects.router)
 app.include_router(story.router)
@@ -185,6 +187,7 @@ def health_check():
         "project_count": project_count,
         "pin_required": bool(runtime == "cloud" and get_access_pin()),
         "last_sync_status": get_last_sync_status_label(),
+        "last_sync_error": get_redacted_last_sync_error(),
         "status": "ok",
         "app": "MITHRAMANDALI STUDIO",
         "local_first": runtime == "desktop",

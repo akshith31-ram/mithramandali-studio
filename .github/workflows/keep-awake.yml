@@ -1,0 +1,16 @@
+name: Keep Mithramandali Studio API Awake
+
+on:
+  schedule:
+    # Every 14 minutes between 03:00-17:59 UTC (08:30 AM - 11:30 PM IST)
+    # Keeps Render free tier warm during active hours while staying well within free minutes.
+    - cron: '*/14 3-17 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping Render backend health endpoint
+        run: curl -fsS --max-time 60 https://mithramandali-studio-api.onrender.com/api/health || true

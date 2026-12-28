@@ -31,7 +31,13 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { apiFetch, fetchRuntimeHealth, getStudioPin } from '@/lib/api';
+import {
+  apiFetch,
+  fetchRuntimeHealth,
+  getStudioPin,
+  readCachedProjects,
+  writeCachedProjects,
+} from '@/lib/api';
 import {
   applyGlassMode,
   applyThemeTokens,
@@ -123,8 +129,17 @@ const PROJECT_SCOPED_MODULES = new Set<ModuleId>([
 
 export const App: React.FC = () => {
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [activeProject, setActiveProject] = useState<Project | null>(null);
+  const [projects, setProjects] = useState<Project[]>(() => readCachedProjects<Project>());
+  const [activeProject, setActiveProject] = useState<Project | null>(() => {
+    const cached = readCachedProjects<Project>();
+    if (cached.length === 0) return null;
+    try {
+      const savedId = localStorage.getItem('mm_active_project_id');
+      return cached.find((p) => p.id === savedId) || cached[0] || null;
+    } catch {
+      return cached[0] || null;
+    }
+  });
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 960 : false
@@ -207,6 +222,7 @@ export const App: React.FC = () => {
   const loadProjects = async (preferredId?: string | null) => {
     const list = await apiFetch<Project[]>('/api/projects?archived=active');
     setProjects(list);
+    writeCachedProjects(list);
     setCloudWakeState('ok');
     const savedId = preferredId || localStorage.getItem('mm_active_project_id');
     const chosen = list.find((p) => p.id === savedId) || list[0] || null;
@@ -1004,23 +1020,33 @@ export const App: React.FC = () => {
             }`}
           >
             {cloudWakeState === 'waking' && activeModule !== 'dashboard' && (
-              <div
-                data-testid="cloud-wakeup-banner"
-                className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/35 bg-[#12141A]/90 px-4 py-2.5 text-xs text-[#F5F2EB] shadow-lg backdrop-blur-md"
-              >
-                <div className="flex items-center gap-2">
-                  <RefreshCw className="w-3.5 h-3.5 text-[#D4AF37] animate-spin shrink-0" />
-                  <span>Waking up Cloud Studio… Connecting to backend (~30–60s on free tier).</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void retryCloudLoad()}
-                  disabled={retryingWake}
-                  className="rounded-full border border-[#D4AF37]/45 bg-[#D4AF37]/15 px-3 py-1 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/25 disabled:opacity-50 cursor-pointer"
+              projects.length > 0 ? (
+                <div
+                  data-testid="cloud-reconnecting-pill"
+                  className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/30 bg-[#12141A]/85 px-3 py-1 text-[11px] text-[#D4AF37] backdrop-blur-sm"
                 >
-                  {retryingWake ? 'Checking…' : 'Retry'}
-                </button>
-              </div>
+                  <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
+                  <span>Reconnecting… showing cached studio data</span>
+                </div>
+              ) : (
+                <div
+                  data-testid="cloud-wakeup-banner"
+                  className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/35 bg-[#12141A]/90 px-4 py-2.5 text-xs text-[#F5F2EB] shadow-lg backdrop-blur-md"
+                >
+                  <div className="flex items-center gap-2">
+                    <RefreshCw className="w-3.5 h-3.5 text-[#D4AF37] animate-spin shrink-0" />
+                    <span>Waking up Cloud Studio… Connecting to backend (~30–60s on free tier).</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void retryCloudLoad()}
+                    disabled={retryingWake}
+                    className="rounded-full border border-[#D4AF37]/45 bg-[#D4AF37]/15 px-3 py-1 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/25 disabled:opacity-50 cursor-pointer"
+                  >
+                    {retryingWake ? 'Checking…' : 'Retry'}
+                  </button>
+                </div>
+              )
             )}
             <motion.div
               key={activeModule}
