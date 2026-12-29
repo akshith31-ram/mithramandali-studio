@@ -388,6 +388,7 @@ def save_scene_elements(scene_id: str, elements: list[SceneElementIn], db: Sessi
 
     _sync_scene_characters(db, sc.project_id, sc.id, created_els)
     sc.sync_version += 1
+    sc.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(sc)
     return _serialize_scene(db, sc)

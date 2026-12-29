@@ -414,6 +414,50 @@ def sync_all() -> dict[str, Any]:
                     remote_rows = (
                         _result_to_dicts(remote_results[idx]) if idx < len(remote_results) else []
                     )
+
+                    # Atomic per-scene replacement for scene_elements (prevents duplicate lines when UUIDs are replaced on save)
+                    if table == "scene_elements":
+                        local_by_scene: dict[str, list[dict[str, Any]]] = {}
+                        remote_by_scene: dict[str, list[dict[str, Any]]] = {}
+                        for r in local_rows:
+                            sid = str(r.get("scene_id") or "")
+                            local_by_scene.setdefault(sid, []).append(r)
+                        for r in remote_rows:
+                            sid = str(r.get("scene_id") or "")
+                            remote_by_scene.setdefault(sid, []).append(r)
+
+                        def _scene_el_gen(rows: list[dict[str, Any]]) -> str:
+                            return max((_ts_value(x) for x in rows), default="")
+
+                        def _scene_el_sig(rows: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+                            return sorted(
+                                (x.get("sort_order"), x.get("element_type"), x.get("content"), x.get("id"))
+                                for x in rows
+                            )
+
+                        all_sids = set(local_by_scene.keys()) | set(remote_by_scene.keys())
+                        for sid in all_sids:
+                            l_els = local_by_scene.get(sid, [])
+                            r_els = remote_by_scene.get(sid, [])
+                            if _scene_el_sig(l_els) == _scene_el_sig(r_els):
+                                continue
+                            l_gen = _scene_el_gen(l_els)
+                            r_gen = _scene_el_gen(r_els)
+                            if r_gen > l_gen or (not l_els and r_els):
+                                con.execute('DELETE FROM "scene_elements" WHERE "scene_id" = ?', (sid,))
+                                _upsert_local_rows(con, table, cols, pk_cols, r_els)
+                                pulled_total += len(r_els)
+                                pulled_any = True
+                            elif l_gen > r_gen or (not r_els and l_els):
+                                all_push_stmts.append(
+                                    ('DELETE FROM "scene_elements" WHERE "scene_id" = ?', [sid])
+                                )
+                                all_push_stmts.extend(
+                                    _upsert_remote_statements(table, cols, pk_cols, l_els)
+                                )
+                                pushed_total += len(l_els)
+                        continue
+
                     to_push, to_pull = merge_rows_lww(local_rows, remote_rows, pk_cols)
 
                     if to_pull:
