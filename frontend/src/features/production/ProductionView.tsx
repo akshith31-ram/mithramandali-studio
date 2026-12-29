@@ -36,7 +36,6 @@ import {
   WorldItem,
 } from '@/lib/types';
 import { Badge, Button, FieldLabel, Input, Panel, SectionHeader, Select, Textarea } from '@/components/ui/primitives';
-import { GlassTabRail } from '@/components/ui/GlassTabRail';
 import {
   buildStudioTelemetryCards,
   StudioWarpCarousel,
@@ -75,22 +74,6 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
   const [audioTracks, setAudioTracks] = useState<AudioTrackItem[]>([]);
 
   const [viewMode, setViewMode] = useState<'calendar' | 'kanban' | 'list' | 'progress'>('calendar');
-  const [telemetryView, setTelemetryView] = useState<'ring' | 'kpi'>(() => {
-    try {
-      const saved = localStorage.getItem('mm_prod_telemetry_view');
-      return saved === 'kpi' ? 'kpi' : 'ring';
-    } catch {
-      return 'ring';
-    }
-  });
-  const setTelemetryMode = (next: 'ring' | 'kpi') => {
-    setTelemetryView(next);
-    try {
-      localStorage.setItem('mm_prod_telemetry_view', next);
-    } catch {
-      // ignore
-    }
-  };
   const [searchQuery, setSearchQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
@@ -626,6 +609,25 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
         }
       />
 
+      {/* 3D Cinema Production Telemetry Ring (above active view canvas) */}
+      <StudioWarpCarousel
+        cards={buildStudioTelemetryCards({
+          readinessPct: pct,
+          scenes: scenes.length,
+          shots: shots.length,
+          audioOrBeats: audioTracks.length,
+          slateName: project.title,
+        })}
+        onCardClick={(i) => {
+          if (!onNavigate) return;
+          const routes: ModuleId[] = ['production', 'screenplay', 'shot-list', 'audio-studio'];
+          if (routes[i] && routes[i] !== 'production') onNavigate(routes[i]);
+          else setViewMode('progress');
+        }}
+        className="rounded-2xl border border-border/40"
+        style={{ maxHeight: 420 }}
+      />
+
       {/* Search + Compact Filter Strip (shown only on Kanban & List views) */}
       {(viewMode === 'kanban' || viewMode === 'list') && (
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70">
@@ -827,87 +829,6 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
             />
           )}
         </motion.div>
-
-      {/* Cinema Production Telemetry (3D Ring | Compact KPI) — placed cleanly below Calendar so Calendar opens first */}
-      <div className="space-y-2.5 pt-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-          <span className="text-[10px] font-mono-time uppercase tracking-[0.14em] text-[var(--mandali-gold-ink)] font-semibold">
-            Cinema Production Telemetry
-          </span>
-          <GlassTabRail
-            layoutId="prod-telemetry-switch"
-            size="sm"
-            activeId={telemetryView}
-            onChange={(id) => setTelemetryMode(id as 'ring' | 'kpi')}
-            items={[
-              { id: 'ring', label: '3D Ring', testId: 'prod-telemetry-ring-btn' },
-              { id: 'kpi', label: 'Compact KPI', testId: 'prod-telemetry-kpi-btn' },
-            ]}
-          />
-        </div>
-
-        {telemetryView === 'ring' ? (
-          <StudioWarpCarousel
-            cards={buildStudioTelemetryCards({
-              readinessPct: pct,
-              scenes: scenes.length,
-              shots: shots.length,
-              audioOrBeats: audioTracks.length,
-              slateName: project.title,
-            })}
-            onCardClick={(i) => {
-              if (!onNavigate) return;
-              const routes: ModuleId[] = ['production', 'screenplay', 'shot-list', 'audio-studio'];
-              if (routes[i] && routes[i] !== 'production') onNavigate(routes[i]);
-              else setViewMode('progress');
-            }}
-            className="rounded-2xl border border-border/40"
-            style={{ maxHeight: 420 }}
-          />
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[
-              {
-                label: 'Total Tasks',
-                value: tasks.length,
-                sub: `${doneCount} completed`,
-                accent: 'var(--mandali-gold)',
-              },
-              {
-                label: 'Completion',
-                value: `${pct}%`,
-                sub: `${tasks.length - doneCount} remaining`,
-                accent: pct >= 75 ? 'var(--status-success)' : 'var(--mandali-gold)',
-              },
-              {
-                label: 'Overdue Alerts',
-                value: tasks.filter((t) => Boolean(formatDueBadge(t.due_date, t.status)?.isOverdue)).length,
-                sub: 'Needs attention',
-                accent: 'var(--status-danger)',
-              },
-              {
-                label: 'Shoot Blocks',
-                value: shootBlocks.length,
-                sub: `${Math.max(0, (telemetry?.gear_total ?? 0) - (telemetry?.gear_ready ?? 0))} gear pending`,
-                accent: 'var(--mandali-gold-ink)',
-              },
-            ].map((kpi) => (
-              <Panel key={kpi.label} className="p-3.5 flex flex-col justify-between gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-                    {kpi.label}
-                  </span>
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: kpi.accent }} />
-                </div>
-                <div className="text-2xl font-bold font-mono-time text-[var(--text-primary)] leading-none tabular-nums">
-                  {kpi.value}
-                </div>
-                <div className="text-[11px] text-[var(--text-secondary)] truncate">{kpi.sub}</div>
-              </Panel>
-            ))}
-          </div>
-        )}
-      </div>
 
       {/* Task Inspector Slide-Over Drawer */}
       {editingTask && (
