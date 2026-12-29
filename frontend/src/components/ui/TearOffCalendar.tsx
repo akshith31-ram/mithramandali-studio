@@ -1,15 +1,20 @@
 import * as React from "react";
 import {
+  CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
   ChevronsDown,
+  Clapperboard,
+  Clock,
   Pin as PinIcon,
   Plus,
   Trash2,
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { ProductionTaskItem, ShootBlockItem } from "@/lib/types";
+import { getDepartmentColor } from "@/features/production/productionUtils";
 
 function cn(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
@@ -28,7 +33,7 @@ export interface CalendarNote {
 export type CalendarNotes = Record<string, CalendarNote>;
 
 export interface TearOffCalendarProps extends React.HTMLAttributes<HTMLDivElement> {
-  /** Optional Mithramandali project ID — automatically loads & persists notes to SQLite /api/calendar-notes (+ localStorage offline fallback) */
+  /** Mithramandali project ID — loads & persists sticky notes to SQLite /api/calendar-notes (+ localStorage offline fallback) */
   projectId?: string;
   /** Month on the first sheet of the pad; defaults to the current month */
   defaultMonth?: Date;
@@ -51,6 +56,14 @@ export interface TearOffCalendarProps extends React.HTMLAttributes<HTMLDivElemen
   fontFamily?: string;
   /** Offline-safe font stack for pinned sticky notes (supports Telugu Unicode) */
   noteFontFamily?: string;
+  /** Integrated production schedule data (replaces the redundant bottom FullCalendar) */
+  tasks?: ProductionTaskItem[];
+  shootBlocks?: ShootBlockItem[];
+  onOpenTask?: (task: ProductionTaskItem) => void;
+  onOpenShootBlock?: (block: ShootBlockItem) => void;
+  onNewShootBlockAt?: (dateStr: string) => void;
+  onNewTaskAt?: (dateStr: string) => void;
+  onScheduleTaskDate?: (taskId: string, dateStr: string) => Promise<void> | void;
 }
 
 /* ----------------------------------------- constants --------------------------------------- */
@@ -64,12 +77,12 @@ export const NOTE_COLORS: Record<NoteColor, [string, string]> = {
 const COLOR_NAMES = Object.keys(NOTE_COLORS) as NoteColor[];
 
 const FONT =
-  '-apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
 const NOTE_FONT =
   '"Segoe Print", "Bradley Hand", "Marker Felt", "Comic Sans MS", "Noto Sans Telugu", cursive';
 
 const STRIP = 30; // height of the binding strip
-const TEAR_Y = STRIP + 6; // the perforation: the paper rips along this line
+const TEAR_Y = STRIP + 6; // perforation line where the paper rips
 const STUB_H = TEAR_Y - STRIP + 8;
 const NOTE_MAX = 84;
 
@@ -78,6 +91,11 @@ const keyOf = (y: number, m: number, d: number) => `${y}-${pad2(m + 1)}-${pad2(d
 const keyOfDate = (d: Date) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
 const dayOfKey = (key: string) => Number(key.slice(8, 10));
 
+function taskDateKey(t: ProductionTaskItem): string {
+  const raw = String(t.scheduled_start_iso || t.due_date || "").trim();
+  return raw.length >= 10 ? raw.slice(0, 10) : "";
+}
+
 function normalizeNoteColor(value?: string): NoteColor {
   return value === "pink" || value === "mint" || value === "sky" ? value : "yellow";
 }
@@ -85,7 +103,6 @@ function normalizeNoteColor(value?: string): NoteColor {
 function parseNoteText(raw: string): string {
   const trimmed = (raw || "").trim();
   if (!trimmed) return "";
-  // Backward compatibility with previous array-based note rows
   if (trimmed.startsWith("[")) {
     try {
       const parsed = JSON.parse(trimmed);
@@ -117,7 +134,6 @@ function readLocalNotes(projectId?: string): CalendarNotes {
         return parsed as CalendarNotes;
       }
     }
-    // Migrate legacy v1 localStorage notes if present
     const legacyRaw = localStorage.getItem(`mm_studio_calendar_notes_${projectId}`);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw);
@@ -190,7 +206,7 @@ function makeNames(locale: string): Names {
   };
   const weekdays = (style: "long" | "short") => {
     const f = safe({ weekday: style });
-    return Array.from({ length: 7 }, (_, i) => f.format(new Date(2024, 0, 7 + i))); // Jan 7 2024 is a Sunday
+    return Array.from({ length: 7 }, (_, i) => f.format(new Date(2024, 0, 7 + i)));
   };
   return {
     monthsLong: months("long"),
@@ -204,12 +220,45 @@ function makeNames(locale: string): Names {
 /* ------------------------------------------- styles ---------------------------------------- */
 
 const STYLES = `
-.toc-root{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
-.toc-paper-surface{background:var(--bg-surface);color:var(--text-primary)}
-.toc-paper::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.toc-root{
+  --toc-shell-bg:#111319;
+  --toc-paper-bg:#1a1d26;
+  --toc-paper-edge:rgba(255,255,255,0.09);
+  --toc-ink:#f5f3ef;
+  --toc-ink-muted:#9499a8;
+  --toc-ui-bg:rgba(17,19,25,0.92);
+  --toc-ring:#1a1d26;
+  background:var(--toc-shell-bg);
+  border-color:var(--toc-paper-edge);
+  color:var(--toc-ink);
+  -webkit-font-smoothing:antialiased;
+  -webkit-tap-highlight-color:transparent;
+}
+.light .toc-root,[data-theme="light"] .toc-root{
+  --toc-shell-bg:#eae5da;
+  --toc-paper-bg:#fffdf8;
+  --toc-paper-edge:rgba(23,24,28,0.10);
+  --toc-ink:#17181c;
+  --toc-ink-muted:#6b675d;
+  --toc-ui-bg:rgba(255,253,248,0.92);
+  --toc-ring:#fffdf8;
+}
+.toc-paper-surface{
+  background:var(--toc-paper-bg) !important;
+  color:var(--toc-ink);
+  opacity:1 !important;
+}
+.toc-paper{
+  isolation:isolate;
+  box-shadow:0 2px 10px rgba(0,0,0,.32);
+}
+.light .toc-paper,[data-theme="light"] .toc-paper{
+  box-shadow:0 2px 10px rgba(0,0,0,.08);
+}
+.toc-paper::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
 .toc-zone{position:absolute;z-index:8;cursor:grab;touch-action:none}
-.toc-perf{position:absolute;left:5px;right:5px;height:2px;z-index:7;pointer-events:none;background-image:radial-gradient(circle,color-mix(in srgb,currentColor 38%,transparent) 0,color-mix(in srgb,currentColor 38%,transparent) .8px,transparent 1.1px);background-size:6px 2px}
-.toc-crumb{position:absolute;left:0;top:0;width:var(--s);height:var(--s);border-radius:1px;pointer-events:none;background:var(--bg-surface);box-shadow:0 1px 1.5px rgba(0,0,0,.4);animation:toc-crumb var(--d) cubic-bezier(.3,.1,.7,1) forwards}
+.toc-perf{position:absolute;left:5px;right:5px;height:2px;z-index:7;pointer-events:none;background-image:radial-gradient(circle,color-mix(in srgb,var(--toc-ink) 38%,transparent) 0,color-mix(in srgb,var(--toc-ink) 38%,transparent) .8px,transparent 1.1px);background-size:6px 2px}
+.toc-crumb{position:absolute;left:0;top:0;width:var(--s);height:var(--s);border-radius:1px;pointer-events:none;background:var(--toc-paper-bg);box-shadow:0 1px 1.5px rgba(0,0,0,.4);animation:toc-crumb var(--d) cubic-bezier(.3,.1,.7,1) forwards}
 @keyframes toc-crumb{from{transform:translate(var(--x0),var(--y0))}to{transform:translate(var(--x1),var(--y1)) rotate(var(--r));opacity:0}}
 .toc-pull svg{animation:toc-bob 1.6s ease-in-out infinite}
 @keyframes toc-bob{0%,100%{transform:translateY(-1.5px)}50%{transform:translateY(2px)}}
@@ -222,40 +271,40 @@ const STYLES = `
 .toc-soft{transition:filter .5s ease}
 .toc-layer[data-zoom="true"] .toc-soft,.toc-layer[data-zoom="true"] .toc-cell:not([data-active="true"]){filter:blur(var(--toc-gb,3px))}
 .toc-hit{position:absolute;inset:2px;border:0;padding:0;background:transparent;border-radius:12px;outline:none;cursor:pointer;transition:background-color .2s ease}
-.toc-hit:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
+.toc-hit:hover{background:color-mix(in srgb,var(--toc-ink) 7%,transparent)}
 .toc-hit:focus-visible{box-shadow:0 0 0 2px var(--toc-accent)}
 .toc-hit:disabled{cursor:default;background:transparent}
 .toc-num{position:absolute;left:50%;top:50%;display:grid;place-items:center;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:999px;font-size:15px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:-.01em;pointer-events:none;z-index:2;transition:transform .55s cubic-bezier(.3,1.2,.4,1),opacity .3s ease}
 .toc-hit:hover + .toc-num{transform:scale(1.12)}
-.toc-cell[data-out="true"] .toc-num{opacity:.26}
-.toc-cell[data-weekend="true"] .toc-num{color:color-mix(in srgb,currentColor 62%,transparent)}
-.toc-cell[data-selected="true"] .toc-num{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,currentColor 26%,transparent)}
+.toc-cell[data-out="true"] .toc-num{opacity:.24}
+.toc-cell[data-weekend="true"] .toc-num{color:color-mix(in srgb,var(--toc-ink) 62%,transparent)}
+.toc-cell[data-selected="true"] .toc-num{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--toc-ink) 30%,transparent)}
 .toc-cell[data-today="true"] .toc-num{background:var(--toc-accent);color:#fff;font-weight:600;box-shadow:0 5px 12px -4px var(--toc-accent)}
 .toc-cell[data-note="true"] .toc-num,.toc-cell[data-active="true"] .toc-num{transform:translate(calc(var(--toc-nx,16px)*-1),calc(var(--toc-ny,13px)*-1)) scale(.66)}
 .toc-cell[data-active="true"]{z-index:3}
 .toc-cell[data-active="true"]:not([data-today="true"]) .toc-num{box-shadow:none}
-.toc-cell[data-active="true"]::before{content:"";position:absolute;inset:1px;border-radius:5px;opacity:0;transition:opacity .45s ease;background:linear-gradient(140deg,color-mix(in srgb,currentColor 9%,transparent),color-mix(in srgb,currentColor 2%,transparent) 55%);box-shadow:0 0 0 .5px color-mix(in srgb,currentColor 18%,transparent),inset 0 .6px 0 rgba(255,255,255,.55),inset 0 -.5px 0 rgba(0,0,0,.08),0 6px 12px -6px rgba(0,0,0,.45)}
+.toc-cell[data-active="true"]::before{content:"";position:absolute;inset:1px;border-radius:5px;opacity:0;transition:opacity .45s ease;background:linear-gradient(140deg,color-mix(in srgb,var(--toc-ink) 9%,transparent),color-mix(in srgb,var(--toc-ink) 2%,transparent) 55%);box-shadow:0 0 0 .5px color-mix(in srgb,var(--toc-ink) 18%,transparent),inset 0 .6px 0 rgba(255,255,255,.35),inset 0 -.5px 0 rgba(0,0,0,.08),0 6px 12px -6px rgba(0,0,0,.45)}
 .toc-layer[data-zoom="true"] .toc-cell[data-active="true"]::before{opacity:1}
 
-.toc-glass{position:absolute;inset:-80px;z-index:2;opacity:0;pointer-events:none;overflow:hidden;transition:opacity .5s ease;background:color-mix(in srgb,var(--bg-surface) 38%,transparent)}
+.toc-glass{position:absolute;inset:-80px;z-index:2;opacity:0;pointer-events:none;overflow:hidden;transition:opacity .5s ease;background:color-mix(in srgb,var(--toc-paper-bg) 48%,transparent)}
 .toc-layer[data-zoom="true"] .toc-glass{opacity:1;pointer-events:auto}
-.toc-glass::after{content:"";position:absolute;inset:0;transform:translateX(-75%);background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.26) 50%,transparent 58%)}
+.toc-glass::after{content:"";position:absolute;inset:0;transform:translateX(-75%);background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.22) 50%,transparent 58%)}
 .toc-layer[data-zoom="true"] .toc-glass::after{animation:toc-sheen .95s .08s ease-out both}
 @keyframes toc-sheen{from{transform:translateX(-75%)}to{transform:translateX(75%)}}
 
 .toc-ui{position:absolute;inset:0;z-index:5;pointer-events:none}
 .toc-ui>*{opacity:0;transform:translateY(8px);transition:opacity .25s ease,transform .4s cubic-bezier(.2,.9,.3,1)}
 .toc-ui[data-on="true"]>*{opacity:1;transform:none;transition-delay:.3s}
-.toc-ui[data-on="true"] .toc-bar{pointer-events:auto}
-.toc-tool{display:grid;place-items:center;height:36px;min-width:36px;border:0;border-radius:999px;background:transparent;color:inherit;font-size:15px;cursor:pointer;outline:none;transition:background-color .2s ease,transform .15s ease}
-.toc-tool:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+.toc-ui[data-on="true"] .toc-bar,.toc-ui[data-on="true"] .toc-day-meta{pointer-events:auto}
+.toc-tool{display:flex;align-items:center;justify-content:center;gap:5px;height:34px;min-width:34px;border:0;border-radius:999px;background:transparent;color:var(--toc-ink);font-size:13px;font-weight:500;cursor:pointer;outline:none;transition:background-color .2s ease,transform .15s ease;white-space:nowrap}
+.toc-tool:hover{background:color-mix(in srgb,var(--toc-ink) 9%,transparent)}
 .toc-tool:active{transform:scale(.94)}
 .toc-tool:focus-visible{box-shadow:0 0 0 2px var(--toc-accent)}
-.toc-primary{display:flex;align-items:center;gap:6px;padding:0 15px 0 12px;background:var(--toc-accent);color:#fff;font-size:13.5px;font-weight:600;box-shadow:0 8px 16px -8px var(--toc-accent)}
+.toc-primary{padding:0 13px 0 11px;background:var(--toc-accent);color:#fff;font-size:13px;font-weight:600;box-shadow:0 8px 16px -8px var(--toc-accent)}
 .toc-primary:hover{background:color-mix(in srgb,var(--toc-accent) 88%,#000)}
-.toc-swatch{width:22px;height:22px;border:0;padding:0;border-radius:999px;cursor:pointer;outline:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);transition:transform .2s cubic-bezier(.3,1.5,.5,1)}
+.toc-swatch{width:22px;height:22px;border:0;padding:0;border-radius:999px;cursor:pointer;outline:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14);transition:transform .2s cubic-bezier(.3,1.5,.5,1)}
 .toc-swatch:hover{transform:scale(1.12)}
-.toc-swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 1px rgba(0,0,0,.12),0 0 0 2px var(--bg-surface),0 0 0 3.5px color-mix(in srgb,currentColor 70%,transparent)}
+.toc-swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 1px rgba(0,0,0,.14),0 0 0 2px var(--toc-ring),0 0 0 3.5px color-mix(in srgb,currentColor 70%,transparent)}
 .toc-swatch:focus-visible{box-shadow:0 0 0 2px var(--toc-accent)}
 
 .toc-slot{position:absolute;left:50%;top:50%;width:160px;height:160px;margin:-80px 0 0 -80px;z-index:1;pointer-events:none;transform:translate(var(--toc-ox,4px),var(--toc-oy,4px)) rotate(var(--r,-3deg)) scale(var(--toc-ns,.2));transition:transform .62s cubic-bezier(.3,1.25,.4,1)}
@@ -274,7 +323,7 @@ const STYLES = `
 @keyframes toc-pin-in{0%{transform:translate(8px,-60px) rotate(-20deg) scale(1.55);opacity:0}60%{transform:translate(0,3px) scale(.9);opacity:1}100%{transform:none;opacity:1}}
 @keyframes toc-thump{0%{transform:none}40%{transform:scale(.962) rotate(.8deg)}100%{transform:none}}
 @keyframes toc-note-out{to{transform:translate(-14px,74px) rotate(-13deg) scale(.92);opacity:0}}
-.toc-ghost{position:absolute;inset:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0;border-radius:18px;border:2.5px dashed color-mix(in srgb,currentColor 24%,transparent);background:color-mix(in srgb,currentColor 4%,transparent);color:inherit;font-size:19px;font-weight:600;cursor:pointer;outline:none;animation:toc-fade .4s .34s both;transition:background-color .2s ease,border-color .2s ease}
+.toc-ghost{position:absolute;inset:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0;border-radius:18px;border:2.5px dashed color-mix(in srgb,var(--toc-ink) 24%,transparent);background:color-mix(in srgb,var(--toc-ink) 4%,transparent);color:var(--toc-ink);font-size:19px;font-weight:600;cursor:pointer;outline:none;animation:toc-fade .4s .34s both;transition:background-color .2s ease,border-color .2s ease}
 .toc-ghost:hover,.toc-ghost:focus-visible{border-color:var(--toc-accent);background:color-mix(in srgb,var(--toc-accent) 9%,transparent)}
 @keyframes toc-fade{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
 
@@ -285,7 +334,7 @@ const STYLES = `
 .toc-strip-btn:active{transform:scale(.9)}
 .toc-strip-btn:focus-visible{box-shadow:0 0 0 2px #fff}
 .toc-strip-btn:disabled{opacity:.4;cursor:default}
-.toc-tick{border:0;padding:3px 0;background:transparent;color:inherit;font:inherit;border-radius:999px;cursor:pointer;outline:none;opacity:.42;transition:opacity .2s ease,background-color .2s ease,color .2s ease}
+.toc-tick{border:0;padding:3px 0;background:transparent;color:var(--toc-ink);font:inherit;border-radius:999px;cursor:pointer;outline:none;opacity:.42;transition:opacity .2s ease,background-color .2s ease,color .2s ease}
 .toc-tick:hover{opacity:1}
 .toc-tick:focus-visible{box-shadow:0 0 0 2px var(--toc-accent);opacity:1}
 .toc-tick[aria-current="true"]{opacity:1;font-weight:700;color:var(--toc-accent)}
@@ -819,7 +868,10 @@ const SheetLayer = React.forwardRef<LayerHandle, LayerProps>(function SheetLayer
     >
       <div
         ref={sheet}
-        className={cn("toc-paper toc-paper-surface absolute inset-0 rounded-b-[4px]", enterOnce && "toc-enter")}
+        className={cn(
+          "toc-paper toc-paper-surface absolute inset-0 rounded-b-[4px] border-x border-b border-[var(--toc-paper-edge)]",
+          enterOnce && "toc-enter"
+        )}
       >
         {children}
         <span aria-hidden className="toc-perf" style={{ top: TEAR_Y - 1 }} />
@@ -830,7 +882,10 @@ const SheetLayer = React.forwardRef<LayerHandle, LayerProps>(function SheetLayer
         className="pointer-events-none absolute inset-0"
         style={{ visibility: "hidden" }}
       >
-        <div ref={flap} className="toc-paper toc-paper-surface absolute inset-0 rounded-b-[4px]">
+        <div
+          ref={flap}
+          className="toc-paper toc-paper-surface absolute inset-0 rounded-b-[4px]"
+        >
           {loose}
           <span className="toc-perf" style={{ top: TEAR_Y - 1 }} />
           <span
@@ -960,6 +1015,8 @@ interface FaceProps {
   todayKey: string;
   selectedKey: string;
   notes: CalendarNotes;
+  shootsByDay: Map<string, ShootBlockItem[]>;
+  tasksByDay: Map<string, ProductionTaskItem[]>;
   interactive: boolean;
   zoomKey: string | null;
   zoomOpen: boolean;
@@ -973,6 +1030,10 @@ interface FaceProps {
   onSave: () => void;
   onCancel: () => void;
   onRemove: () => void;
+  onOpenShootBlock?: (b: ShootBlockItem) => void;
+  onOpenTask?: (t: ProductionTaskItem) => void;
+  onNewShootBlockAt?: (dateStr: string) => void;
+  onNewTaskAt?: (dateStr: string) => void;
 }
 
 const SheetFace = React.memo(function SheetFace(props: FaceProps) {
@@ -984,6 +1045,8 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
     todayKey,
     selectedKey,
     notes,
+    shootsByDay,
+    tasksByDay,
     interactive,
     zoomKey,
     zoomOpen,
@@ -997,6 +1060,10 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
     onSave,
     onCancel,
     onRemove,
+    onOpenShootBlock,
+    onOpenTask,
+    onNewShootBlockAt,
+    onNewTaskAt,
   } = props;
   const view = React.useRef<HTMLDivElement>(null);
   const layer = React.useRef<HTMLDivElement>(null);
@@ -1013,15 +1080,15 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
     const measure = () => {
       const cw = g.clientWidth / 7;
       const ch = g.clientHeight / 6;
-      l.style.setProperty("--toc-ns", String((Math.min(cw, ch) * 0.66) / 160));
+      l.style.setProperty("--toc-ns", String((Math.min(cw, ch) * 0.72) / 160));
       const open = Math.min(ch * 0.8, cw * 0.62);
       l.style.setProperty("--toc-nsa", String(open / 160));
       l.style.setProperty("--toc-ax", `${((cw - open) / 2 - cw * 0.05).toFixed(1)}px`);
       l.style.setProperty("--toc-ay", `${((ch - open) / 2 - ch * 0.07).toFixed(1)}px`);
-      l.style.setProperty("--toc-nx", `${(cw * 0.29).toFixed(1)}px`);
-      l.style.setProperty("--toc-ny", `${(ch * 0.27).toFixed(1)}px`);
-      l.style.setProperty("--toc-ox", `${(cw * 0.08).toFixed(1)}px`);
-      l.style.setProperty("--toc-oy", `${(ch * 0.09).toFixed(1)}px`);
+      l.style.setProperty("--toc-nx", `${(cw * 0.27).toFixed(1)}px`);
+      l.style.setProperty("--toc-ny", `${(ch * 0.26).toFixed(1)}px`);
+      l.style.setProperty("--toc-ox", `${(cw * 0.09).toFixed(1)}px`);
+      l.style.setProperty("--toc-oy", `${(ch * 0.08).toFixed(1)}px`);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -1047,9 +1114,9 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
         y += el.offsetTop;
         el = el.offsetParent as HTMLElement | null;
       }
-      const top = TEAR_Y + 46;
-      const room = v.clientHeight - top - 76;
-      const s = Math.min((v.clientWidth * 0.82) / cell.offsetWidth, room / cell.offsetHeight);
+      const top = TEAR_Y + 48;
+      const room = v.clientHeight - top - 78;
+      const s = Math.min((v.clientWidth * 0.78) / cell.offsetWidth, room / cell.offsetHeight);
       const near = Math.min(1.8, s);
       setZt({
         l: near,
@@ -1100,6 +1167,8 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
   const zoomDay = zoomKey ? dayOfKey(zoomKey) : 0;
   const zoomWeekday = zoomKey ? new Date(year, month, zoomDay).getDay() : 0;
   const editing = !!zoomKey && zoomOpen;
+  const zoomShoots = zoomKey ? shootsByDay.get(zoomKey) || [] : [];
+  const zoomTasks = zoomKey ? tasksByDay.get(zoomKey) || [] : [];
 
   return (
     <div ref={view} className="absolute inset-0 overflow-hidden">
@@ -1117,16 +1186,21 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
         }}
       >
         <div className="toc-soft flex items-baseline justify-between gap-3">
-          <h3 className="text-[26px] font-bold leading-none tracking-[-0.035em] min-[760px]:text-[30px] text-[var(--text-primary)]">
+          <h3 className="text-[26px] font-bold leading-none tracking-[-0.035em] min-[760px]:text-[30px]">
             {names.monthsLong[month]}{" "}
-            <span className="font-light text-[var(--text-muted)]">{year}</span>
+            <span className="font-light" style={{ color: "var(--toc-ink-muted)" }}>
+              {year}
+            </span>
           </h3>
-          <span className="hidden text-[11px] font-semibold uppercase tracking-[.14em] text-[var(--text-muted)] min-[420px]:block">
+          <span
+            className="hidden text-[11px] font-semibold uppercase tracking-[.14em] min-[420px]:block"
+            style={{ color: "var(--toc-ink-muted)" }}
+          >
             Sheet {pad2(month + 1)}/12
           </span>
         </div>
 
-        <div className="toc-soft mt-3 grid grid-cols-12 text-center text-[11px] font-medium text-[var(--text-secondary)]">
+        <div className="toc-soft mt-3 grid grid-cols-12 text-center text-[11px] font-medium">
           {names.monthsShort.map((label, i) => (
             <button
               key={i}
@@ -1144,7 +1218,10 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
           ))}
         </div>
 
-        <div className="toc-soft mt-2.5 grid grid-cols-7 border-t border-[var(--border-subtle)] pt-2.5 text-center text-[10.5px] font-semibold uppercase tracking-[.14em] text-[var(--text-muted)]">
+        <div
+          className="toc-soft mt-2.5 grid grid-cols-7 border-t border-[var(--toc-paper-edge)] pt-2.5 text-center text-[10.5px] font-semibold uppercase tracking-[.14em]"
+          style={{ color: "var(--toc-ink-muted)" }}
+        >
           {Array.from({ length: 7 }, (_, i) => (
             <span key={i}>{names.weekdaysShort[(i + weekStartsOn) % 7]}</span>
           ))}
@@ -1160,6 +1237,8 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
           {cells.map((cell) => {
             const active = cell.inMonth && cell.key === zoomKey;
             const note = cell.inMonth ? (active ? draft : notes[cell.key]) : undefined;
+            const dayShoots = cell.inMonth ? shootsByDay.get(cell.key) || [] : [];
+            const dayTasks = cell.inMonth ? tasksByDay.get(cell.key) || [] : [];
             const tilt = ((cell.day * 37) % 9) - 4;
             return (
               <div
@@ -1181,13 +1260,43 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
                     data-toc-day={cell.key}
                     disabled={!interactive}
                     tabIndex={interactive ? (cell.key === selectedKey ? 0 : -1) : -1}
-                    aria-label={`${names.weekdaysLong[cell.weekday]}, ${names.monthsLong[month]} ${cell.day}${note ? `. Note: ${note.text || "empty"}` : ""}`}
+                    aria-label={`${names.weekdaysLong[cell.weekday]}, ${names.monthsLong[month]} ${cell.day}${note ? `. Note: ${note.text || "empty"}` : ""}${dayShoots.length ? `. ${dayShoots.length} shoot day` : ""}${dayTasks.length ? `. ${dayTasks.length} tasks` : ""}`}
                     onClick={() => onDay(cell.key)}
                   />
                 )}
                 <span className="toc-num" aria-hidden>
                   {pad2(cell.day)}
                 </span>
+
+                {/* Subtle Shoot Day gold badge dot (top-right) */}
+                {dayShoots.length > 0 && !active && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute right-2 top-2 z-[3] h-2 w-2 rounded-full bg-[#D4AF37] shadow-[0_0_0_2px_rgba(212,175,55,0.22)]"
+                  />
+                )}
+
+                {/* Subtle Department-colored task dots (bottom center) */}
+                {dayTasks.length > 0 && !active && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute bottom-1.5 inset-x-0 z-[3] flex items-center justify-center gap-1"
+                  >
+                    {dayTasks.slice(0, 3).map((t) => (
+                      <span
+                        key={t.id}
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: getDepartmentColor(t.department) }}
+                      />
+                    ))}
+                    {dayTasks.length > 3 && (
+                      <span className="text-[8px] font-mono leading-none opacity-65">
+                        +{dayTasks.length - 3}
+                      </span>
+                    )}
+                  </span>
+                )}
+
                 {note && (
                   <Sticky
                     note={note}
@@ -1218,26 +1327,81 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
           })}
         </div>
 
-        <p className="toc-soft toc-pull pointer-events-none flex h-5 shrink-0 items-end justify-center gap-1.5 text-[9.5px] font-semibold uppercase leading-none tracking-[.2em] text-[var(--text-muted)]">
+        <p
+          className="toc-soft toc-pull pointer-events-none flex h-5 shrink-0 items-end justify-center gap-1.5 text-[9.5px] font-semibold uppercase leading-none tracking-[.2em]"
+          style={{ color: "var(--toc-ink-muted)" }}
+        >
           <ChevronsDown className="w-3 h-3" /> Pull to tear off
         </p>
 
         <div className="toc-glass" aria-hidden onClick={onSave} />
       </div>
 
+      {/* Day-zoom UI overlay */}
       <div
         className="toc-ui"
         data-on={editing}
         role={zoomKey ? "dialog" : undefined}
-        aria-label={zoomKey ? "Note for this day" : undefined}
+        aria-label={zoomKey ? "Details for this day" : undefined}
       >
-        <div className="absolute inset-x-0 flex justify-center" style={{ top: TEAR_Y + 9 }}>
-          <p className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/85 px-3.5 py-1 text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)] backdrop-blur-xl">
-            {zoomKey ? `${names.weekdaysLong[zoomWeekday]}, ${names.monthsLong[month]} ${zoomDay}` : ""}
+        <div
+          className="absolute inset-x-0 flex flex-col items-center gap-1.5 px-3"
+          style={{ top: TEAR_Y + 9 }}
+        >
+          <p
+            className="rounded-full border border-[var(--toc-paper-edge)] px-3.5 py-1 text-[12.5px] font-semibold tracking-[-0.01em] backdrop-blur-xl"
+            style={{ background: "var(--toc-ui-bg)", color: "var(--toc-ink)" }}
+          >
+            {zoomKey
+              ? `${names.weekdaysLong[zoomWeekday]}, ${names.monthsLong[month]} ${zoomDay}`
+              : ""}
           </p>
+          {(zoomShoots.length > 0 || zoomTasks.length > 0) && (
+            <div className="toc-day-meta flex flex-wrap items-center justify-center gap-1.5 max-w-[92%]">
+              {zoomShoots.map((sb) => (
+                <button
+                  key={sb.id}
+                  type="button"
+                  tabIndex={editing ? 0 : -1}
+                  onClick={() => onOpenShootBlock?.(sb)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#D4AF37]/50 bg-[#8F171B]/90 px-2.5 py-0.5 text-[11px] font-medium text-[#F5F2EB] shadow cursor-pointer hover:brightness-110"
+                >
+                  <Clapperboard className="w-3 h-3 text-[#D4AF37]" />
+                  <span>{sb.title}</span>
+                  <span className="font-mono text-[10px] text-[#D4AF37]">
+                    {(sb.call_time || "08:00").slice(0, 5)}
+                  </span>
+                </button>
+              ))}
+              {zoomTasks.slice(0, 3).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  tabIndex={editing ? 0 : -1}
+                  onClick={() => onOpenTask?.(t)}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-medium text-[#F5F2EB] shadow cursor-pointer hover:brightness-110"
+                  style={{ backgroundColor: getDepartmentColor(t.department) }}
+                >
+                  <span className="truncate max-w-[130px]">{t.title}</span>
+                </button>
+              ))}
+              {zoomTasks.length > 3 && (
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-mono"
+                  style={{ background: "var(--toc-ui-bg)", color: "var(--toc-ink-muted)" }}
+                >
+                  +{zoomTasks.length - 3} more
+                </span>
+              )}
+            </div>
+          )}
         </div>
-        <div className="absolute inset-x-0 bottom-3.5 flex justify-center">
-          <div className="toc-bar flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/88 p-1.5 text-[var(--text-primary)] shadow-[0_14px_30px_-14px_rgba(0,0,0,.55)] backdrop-blur-xl">
+
+        <div className="absolute inset-x-0 bottom-3 flex justify-center px-2">
+          <div
+            className="toc-bar flex flex-wrap items-center justify-center gap-1 rounded-full border border-[var(--toc-paper-edge)] p-1.5 shadow-[0_14px_30px_-14px_rgba(0,0,0,.55)] backdrop-blur-xl"
+            style={{ background: "var(--toc-ui-bg)" }}
+          >
             {draft ? (
               <>
                 <div className="flex items-center gap-1.5 px-1.5" role="group" aria-label="Note color">
@@ -1256,7 +1420,7 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
                     />
                   ))}
                 </div>
-                <span className="mx-0.5 h-5 w-px bg-[var(--border-subtle)]" aria-hidden />
+                <span className="mx-0.5 h-5 w-px bg-[var(--toc-paper-edge)]" aria-hidden />
                 <button
                   type="button"
                   className="toc-tool"
@@ -1288,12 +1452,32 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
               <>
                 <button
                   type="button"
-                  className="toc-tool px-3.5 text-[13.5px] font-medium"
+                  className="toc-tool px-3"
                   tabIndex={editing ? 0 : -1}
                   onClick={onCancel}
                 >
                   Close
                 </button>
+                {zoomKey && onNewShootBlockAt && (
+                  <button
+                    type="button"
+                    className="toc-tool px-2.5 text-[#D4AF37]"
+                    tabIndex={editing ? 0 : -1}
+                    onClick={() => onNewShootBlockAt(zoomKey)}
+                  >
+                    <Clapperboard className="w-3.5 h-3.5" /> + Shoot
+                  </button>
+                )}
+                {zoomKey && onNewTaskAt && (
+                  <button
+                    type="button"
+                    className="toc-tool px-2.5"
+                    tabIndex={editing ? 0 : -1}
+                    onClick={() => onNewTaskAt(zoomKey)}
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" /> + Task
+                  </button>
+                )}
                 <button
                   ref={pinButton}
                   type="button"
@@ -1334,6 +1518,13 @@ export function TearOffCalendar({
   weekStartsOn = 0,
   fontFamily = FONT,
   noteFontFamily = NOTE_FONT,
+  tasks = [],
+  shootBlocks = [],
+  onOpenTask,
+  onOpenShootBlock,
+  onNewShootBlockAt,
+  onNewTaskAt,
+  onScheduleTaskDate,
   className,
   style,
   ...props
@@ -1355,9 +1546,36 @@ export function TearOffCalendar({
     defaultNotes ?? readLocalNotes(projectId)
   );
   const [syncBadge, setSyncBadge] = React.useState<"idle" | "synced" | "offline">("idle");
+  const [unscheduledOpen, setUnscheduledOpen] = React.useState(false);
   const notes = notesProp ?? innerNotes;
 
-  // Hydrate & sync sticky notes from SQLite (/api/calendar-notes) when projectId is provided
+  const shootsByDay = React.useMemo(() => {
+    const map = new Map<string, ShootBlockItem[]>();
+    for (const sb of shootBlocks) {
+      const k = String(sb.shoot_date || "").slice(0, 10);
+      if (!k) continue;
+      const list = map.get(k) || [];
+      list.push(sb);
+      map.set(k, list);
+    }
+    return map;
+  }, [shootBlocks]);
+
+  const tasksByDay = React.useMemo(() => {
+    const map = new Map<string, ProductionTaskItem[]>();
+    for (const t of tasks) {
+      const k = taskDateKey(t);
+      if (!k) continue;
+      const list = map.get(k) || [];
+      list.push(t);
+      map.set(k, list);
+    }
+    return map;
+  }, [tasks]);
+
+  const unscheduledTasks = React.useMemo(() => tasks.filter((t) => !taskDateKey(t)), [tasks]);
+
+  // Hydrate & sync sticky notes from SQLite (/api/calendar-notes)
   React.useEffect(() => {
     if (notesProp !== undefined || !projectId) return;
     let active = true;
@@ -1375,7 +1593,6 @@ export function TearOffCalendar({
           if (!text && !r.text) continue;
           dbNotes[r.date_key] = { text, color: normalizeNoteColor(r.color) };
         }
-        // Migrate any local-only keys once into SQLite so zero offline notes are lost
         const localOnlyKeys = Object.keys(localSnapshot).filter((k) => !(k in dbNotes));
         if (localOnlyKeys.length > 0) {
           const merged = { ...dbNotes };
@@ -1493,7 +1710,6 @@ export function TearOffCalendar({
     outside.current.onMonthChange?.(new Date(base.getFullYear(), base.getMonth() + index, 1));
   }, [index, base]);
 
-  /* ----- tearing and putting back ----- */
   const handleTorn = React.useCallback(
     (idx: number) => {
       if (state.current.index !== idx) return;
@@ -1567,7 +1783,6 @@ export function TearOffCalendar({
     travel((now.getFullYear() - vy) * 12 + (now.getMonth() - vm));
   };
 
-  /* ----- notes ----- */
   const openDay = React.useCallback((key: string, pin?: boolean) => {
     if (state.current.zoomKey || queue.current) return;
     const existing = state.current.notes[key];
@@ -1640,167 +1855,223 @@ export function TearOffCalendar({
     }
   };
 
-  /* ----- derived ----- */
   const monthNotes = Object.keys(notes)
     .filter((key) => key.startsWith(monthPrefix))
     .sort()
     .map((key) => ({ key, day: dayOfKey(key), note: notes[key] }));
+  const selectedShoots = shootsByDay.get(selectedKey) || [];
   const onTodayView = todayKey.startsWith(monthPrefix);
   const layers = Array.from(new Set([...fallers.filter((i) => i < index), index, index + 1]));
   const stubs = Math.min(torn, STUB_SHAPES.length);
+  const hasScheduleBar = Boolean(onNewShootBlockAt || onNewTaskAt || shootBlocks.length || unscheduledTasks.length);
 
   return (
-    <div
-      {...props}
-      ref={root}
-      onKeyDown={onKeyDown}
-      data-testid="tear-off-calendar"
-      className={cn(
-        "toc-root relative mx-auto w-full select-none rounded-[28px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 p-2.5 text-[var(--text-primary)] shadow-[0_32px_68px_-40px_rgba(0,0,0,.65)] backdrop-blur-md min-[760px]:p-3",
-        className
-      )}
-      style={{
-        fontFamily,
-        ["--toc-accent" as string]: accent,
-        ["--toc-note-font" as string]: noteFontFamily,
-        ...style,
-      }}
-    >
-      <style>{STYLES}</style>
-      <div className="grid gap-2.5 min-[760px]:grid-cols-[minmax(0,268px)_minmax(0,1fr)] min-[760px]:gap-3">
-        {/* side panel */}
-        <aside
-          className="relative flex flex-col overflow-hidden rounded-[22px] p-4 text-white min-[760px]:p-5"
-          style={{
-            background: `linear-gradient(162deg, color-mix(in srgb, ${accent} 86%, #fff) 0%, ${accent} 44%, color-mix(in srgb, ${accent} 72%, #000) 100%)`,
-            boxShadow:
-              "inset 0 1px 0 rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.08)",
-          }}
-        >
-          <span
-            aria-hidden
-            className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full"
+    <div className={cn("mx-auto w-full max-w-[920px] space-y-3", className)}>
+      <div
+        {...props}
+        ref={root}
+        onKeyDown={onKeyDown}
+        data-testid="tear-off-calendar"
+        className="toc-root relative mx-auto w-full select-none rounded-[32px] border p-2.5 shadow-[0_40px_80px_-46px_rgba(0,0,0,.65)] min-[760px]:p-3"
+        style={{
+          fontFamily,
+          ["--toc-accent" as string]: accent,
+          ["--toc-note-font" as string]: noteFontFamily,
+          ...style,
+        }}
+      >
+        <style>{STYLES}</style>
+        <div className="grid gap-2.5 min-[760px]:grid-cols-[minmax(0,288px)_minmax(0,1fr)] min-[760px]:gap-3">
+          {/* side panel */}
+          <aside
+            className="relative flex flex-col overflow-hidden rounded-[24px] p-4 text-white min-[760px]:p-5"
             style={{
-              background:
-                "radial-gradient(closest-side, rgba(255,255,255,.28), rgba(255,255,255,0))",
+              background: `linear-gradient(162deg, color-mix(in srgb, ${accent} 86%, #fff) 0%, ${accent} 44%, color-mix(in srgb, ${accent} 72%, #000) 100%)`,
+              boxShadow:
+                "inset 0 1px 0 rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.08)",
             }}
-          />
-          <div className="relative flex h-7 items-center justify-between text-[11px] font-semibold uppercase tracking-[.16em] text-white/85">
-            <span>
-              {names.monthsShort[vm]} {vy}
-            </span>
-            {!onTodayView ? (
-              <button
-                type="button"
-                onClick={goToday}
-                className="toc-side-btn rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold normal-case tracking-normal text-white"
-              >
-                Today
-              </button>
-            ) : projectId ? (
-              <span className="text-[9.5px] font-mono uppercase tracking-[0.1em] text-white/75">
-                {syncBadge === "synced" ? "Synced" : syncBadge === "offline" ? "Local" : "Ready"}
-              </span>
-            ) : null}
-          </div>
-
-          <div className="relative mt-1 flex items-center gap-4 min-[760px]:mt-5 min-[760px]:flex-col min-[760px]:gap-0">
-            <div key={selectedKey} className="toc-big text-[76px] min-[760px]:text-[128px]">
-              {selectedDay}
-            </div>
-            <div className="min-w-0 min-[760px]:mt-3 min-[760px]:text-center">
-              <p className="truncate text-[16px] font-medium uppercase tracking-[.2em] min-[760px]:text-[18px]">
-                {names.weekdaysLong[selectedWeekday]}
-              </p>
-              <p className="mt-0.5 text-[12px] text-white/75 min-[760px]:hidden">
-                {onTodayView && selectedKey === todayKey ? "Today" : names.monthsLong[vm]} ·{" "}
-                {monthNotes.length} pinned
-              </p>
-            </div>
-          </div>
-
-          <div className="relative mt-auto hidden pt-5 min-[760px]:block">
-            <p className="text-[13px] font-semibold">Pinned shoot notes</p>
-            {monthNotes.length ? (
-              <ul className="mt-1.5 space-y-0.5">
-                {monthNotes.slice(0, 3).map(({ key, day, note }) => (
-                  <li key={key}>
-                    <button
-                      type="button"
-                      onClick={() => openDay(key)}
-                      className="toc-side-btn -mx-1.5 flex w-[calc(100%+12px)] items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[12.5px] text-white/90"
-                    >
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                        style={{
-                          background: NOTE_COLORS[note.color ?? "yellow"][1],
-                          boxShadow: "0 1px 2px rgba(0,0,0,.25)",
-                        }}
-                      />
-                      <span className="w-5 shrink-0 font-semibold tabular-nums">{pad2(day)}</span>
-                      <span className="truncate italic">{note.text || "Empty note"}</span>
-                    </button>
-                  </li>
-                ))}
-                {monthNotes.length > 3 && (
-                  <li className="px-0 pt-0.5 text-[12px] text-white/65">
-                    +{monthNotes.length - 3} more
-                  </li>
-                )}
-              </ul>
-            ) : (
-              <p className="mt-1.5 text-[12px] italic text-white/70">
-                Nothing pinned in {names.monthsLong[vm]} yet.
-              </p>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => openDay(selectedKey, true)}
-            className="toc-side-btn relative mt-3 flex items-center justify-between rounded-none border-b border-white/70 pb-2 pt-1 text-left text-[13px] italic text-white min-[760px]:mt-4"
-            style={{ background: "transparent" }}
           >
-            {notes[selectedKey] ? "Edit the note" : "Pin a note"} on the {selectedDay}
-            <span className="grid h-6 w-6 place-items-center rounded-full border border-white/90 not-italic">
-              <Plus className="w-3.5 h-3.5" />
-            </span>
-          </button>
-        </aside>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full"
+              style={{
+                background:
+                  "radial-gradient(closest-side, rgba(255,255,255,.30), rgba(255,255,255,0))",
+              }}
+            />
+            <div className="relative flex h-7 items-center justify-between text-[11.5px] font-semibold uppercase tracking-[.16em] text-white/85">
+              <span>
+                {names.monthsShort[vm]} {vy}
+              </span>
+              {!onTodayView ? (
+                <button
+                  type="button"
+                  onClick={goToday}
+                  className="toc-side-btn rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold normal-case tracking-normal text-white"
+                >
+                  Today
+                </button>
+              ) : projectId ? (
+                <span className="text-[9.5px] font-mono uppercase tracking-[0.12em] text-white/75">
+                  {syncBadge === "synced" ? "Synced" : syncBadge === "offline" ? "Local" : "Ready"}
+                </span>
+              ) : null}
+            </div>
 
-        {/* pad */}
-        <div className="relative pb-3 pr-2">
-          <div className="relative isolate h-[404px] min-[760px]:h-[456px]">
-            {[4, 3, 2, 1].map((i) => (
-              <span
-                key={i}
-                aria-hidden
-                className="toc-paper-surface absolute inset-x-0 bottom-0 top-3 rounded-[4px] border border-[var(--border-subtle)]"
-                style={{
-                  transform: `translate(${i * 1.9}px, ${i * 3}px) rotate(${i % 2 ? 0.22 : -0.16}deg)`,
-                  boxShadow: i === 4 ? "0 14px 22px -12px rgba(0,0,0,.45)" : undefined,
-                }}
-              />
-            ))}
+            <div className="relative mt-1 flex items-center gap-4 min-[760px]:mt-5 min-[760px]:flex-col min-[760px]:gap-0">
+              <div key={selectedKey} className="toc-big text-[80px] min-[760px]:text-[134px]">
+                {selectedDay}
+              </div>
+              <div className="min-w-0 min-[760px]:mt-3 min-[760px]:text-center">
+                <p className="truncate text-[17px] font-medium uppercase tracking-[.2em] min-[760px]:text-[18px]">
+                  {names.weekdaysLong[selectedWeekday]}
+                </p>
+                <p className="mt-0.5 text-[12px] text-white/75 min-[760px]:hidden">
+                  {onTodayView && selectedKey === todayKey ? "Today" : names.monthsLong[vm]} ·{" "}
+                  {monthNotes.length} pinned
+                </p>
+              </div>
+            </div>
 
-            {layers.map((idx) => {
-              const m = new Date(base.getFullYear(), base.getMonth() + idx, 1);
-              const role: Role = idx < index ? "falling" : idx === index ? "top" : "under";
-              const isTop = role === "top";
-              return (
-                <SheetLayer
-                  key={idx}
-                  ref={(h) => {
-                    if (h) handles.current.set(idx, h);
-                    else handles.current.delete(idx);
+            <div className="relative mt-auto hidden pt-5 min-[760px]:block space-y-3">
+              {selectedShoots.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/75">
+                    Shoot schedule ({selectedDay})
+                  </p>
+                  <ul className="mt-1 space-y-0.5">
+                    {selectedShoots.slice(0, 2).map((sb) => (
+                      <li key={sb.id}>
+                        <button
+                          type="button"
+                          onClick={() => onOpenShootBlock?.(sb)}
+                          className="toc-side-btn -mx-1.5 flex w-[calc(100%+12px)] items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[12px] text-white/95"
+                        >
+                          <Clapperboard className="w-3.5 h-3.5 shrink-0 text-[#FFE28A]" />
+                          <span className="truncate flex-1">{sb.title}</span>
+                          <span className="font-mono text-[10px] text-white/75">
+                            {(sb.call_time || "08:00").slice(0, 5)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div>
+                <p className="text-[13px] font-semibold">Pinned notes</p>
+                {monthNotes.length ? (
+                  <ul className="mt-1.5 space-y-0.5">
+                    {monthNotes.slice(0, 3).map(({ key, day, note }) => (
+                      <li key={key}>
+                        <button
+                          type="button"
+                          onClick={() => openDay(key)}
+                          className="toc-side-btn -mx-1.5 flex w-[calc(100%+12px)] items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[12.5px] text-white/90"
+                        >
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                            style={{
+                              background: NOTE_COLORS[note.color ?? "yellow"][1],
+                              boxShadow: "0 1px 2px rgba(0,0,0,.25)",
+                            }}
+                          />
+                          <span className="w-5 shrink-0 font-semibold tabular-nums">
+                            {pad2(day)}
+                          </span>
+                          <span className="truncate italic">{note.text || "Empty note"}</span>
+                        </button>
+                      </li>
+                    ))}
+                    {monthNotes.length > 3 && (
+                      <li className="px-0 pt-0.5 text-[12px] text-white/65">
+                        +{monthNotes.length - 3} more
+                      </li>
+                    )}
+                  </ul>
+                ) : (
+                  <p className="mt-1.5 text-[12.5px] italic text-white/70">
+                    Nothing pinned in {names.monthsLong[vm]} yet.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openDay(selectedKey, true)}
+              className="toc-side-btn relative mt-3 flex items-center justify-between rounded-none border-b border-white/70 pb-2 pt-1 text-left text-[13.5px] italic text-white min-[760px]:mt-4"
+              style={{ background: "transparent" }}
+            >
+              {notes[selectedKey] ? "Edit the note" : "Pin a note"} on the {selectedDay}
+              <span className="grid h-6 w-6 place-items-center rounded-full border border-white/90 not-italic">
+                <Plus className="w-3.5 h-3.5" />
+              </span>
+            </button>
+          </aside>
+
+          {/* pad */}
+          <div className="relative pb-3 pr-2">
+            <div className="relative isolate h-[416px] min-[760px]:h-[486px]">
+              {[4, 3, 2, 1].map((i) => (
+                <span
+                  key={i}
+                  aria-hidden
+                  className="toc-paper-surface absolute inset-x-0 bottom-0 top-3 rounded-[4px] border border-[var(--toc-paper-edge)]"
+                  style={{
+                    transform: `translate(${i * 1.9}px, ${i * 3}px) rotate(${i % 2 ? 0.22 : -0.16}deg)`,
+                    boxShadow: i === 4 ? "0 14px 22px -12px rgba(0,0,0,.45)" : undefined,
                   }}
-                  idx={idx}
-                  role={role}
-                  enter={entering === idx}
-                  hint={idx === 0}
-                  locked={!!zoomKey}
-                  stubShape={STUB_SHAPES[torn % STUB_SHAPES.length]}
-                  loose={
+                />
+              ))}
+
+              {layers.map((idx) => {
+                const m = new Date(base.getFullYear(), base.getMonth() + idx, 1);
+                const role: Role = idx < index ? "falling" : idx === index ? "top" : "under";
+                const isTop = role === "top";
+                return (
+                  <SheetLayer
+                    key={idx}
+                    ref={(h) => {
+                      if (h) handles.current.set(idx, h);
+                      else handles.current.delete(idx);
+                    }}
+                    idx={idx}
+                    role={role}
+                    enter={entering === idx}
+                    hint={idx === 0}
+                    locked={!!zoomKey}
+                    stubShape={STUB_SHAPES[torn % STUB_SHAPES.length]}
+                    loose={
+                      <SheetFace
+                        year={m.getFullYear()}
+                        month={m.getMonth()}
+                        weekStartsOn={weekStartsOn}
+                        names={names}
+                        todayKey={todayKey}
+                        selectedKey={isTop ? selectedKey : ""}
+                        notes={notes}
+                        shootsByDay={shootsByDay}
+                        tasksByDay={tasksByDay}
+                        interactive={false}
+                        zoomKey={null}
+                        zoomOpen={false}
+                        draft={null}
+                        fresh={false}
+                        leaving={false}
+                        onDay={onDay}
+                        onJump={jumpToMonth}
+                        onDraft={onDraft}
+                        onPin={onPin}
+                        onSave={onSave}
+                        onCancel={onCancel}
+                        onRemove={onRemove}
+                      />
+                    }
+                    onTorn={handleTorn}
+                    onFallen={handleFallen}
+                  >
                     <SheetFace
                       year={m.getFullYear()}
                       month={m.getMonth()}
@@ -1809,12 +2080,14 @@ export function TearOffCalendar({
                       todayKey={todayKey}
                       selectedKey={isTop ? selectedKey : ""}
                       notes={notes}
-                      interactive={false}
-                      zoomKey={null}
-                      zoomOpen={false}
-                      draft={null}
-                      fresh={false}
-                      leaving={false}
+                      shootsByDay={shootsByDay}
+                      tasksByDay={tasksByDay}
+                      interactive={isTop && !zoomKey}
+                      zoomKey={isTop ? zoomKey : null}
+                      zoomOpen={isTop && zoomOpen}
+                      draft={isTop ? draft : null}
+                      fresh={isTop && fresh}
+                      leaving={isTop && leaving}
                       onDay={onDay}
                       onJump={jumpToMonth}
                       onDraft={onDraft}
@@ -1822,101 +2095,180 @@ export function TearOffCalendar({
                       onSave={onSave}
                       onCancel={onCancel}
                       onRemove={onRemove}
+                      onOpenShootBlock={onOpenShootBlock}
+                      onOpenTask={onOpenTask}
+                      onNewShootBlockAt={onNewShootBlockAt}
+                      onNewTaskAt={onNewTaskAt}
                     />
-                  }
-                  onTorn={handleTorn}
-                  onFallen={handleFallen}
-                >
-                  <SheetFace
-                    year={m.getFullYear()}
-                    month={m.getMonth()}
-                    weekStartsOn={weekStartsOn}
-                    names={names}
-                    todayKey={todayKey}
-                    selectedKey={isTop ? selectedKey : ""}
-                    notes={notes}
-                    interactive={isTop && !zoomKey}
-                    zoomKey={isTop ? zoomKey : null}
-                    zoomOpen={isTop && zoomOpen}
-                    draft={isTop ? draft : null}
-                    fresh={isTop && fresh}
-                    leaving={isTop && leaving}
-                    onDay={onDay}
-                    onJump={jumpToMonth}
-                    onDraft={onDraft}
-                    onPin={onPin}
-                    onSave={onSave}
-                    onCancel={onCancel}
-                    onRemove={onRemove}
-                  />
-                </SheetLayer>
-              );
-            })}
+                  </SheetLayer>
+                );
+              })}
 
-            {/* what is left of the sheets that were torn off */}
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0"
-              style={{
-                top: STRIP - 2,
-                height: STUB_H,
-                zIndex: 22,
-                filter: "drop-shadow(0 1px 1px rgba(0,0,0,.3))",
-              }}
-            >
-              {Array.from({ length: stubs }, (_, i) => (
-                <span
-                  key={i}
-                  className="toc-paper-surface absolute inset-0"
-                  style={{ clipPath: STUB_SHAPES[i], opacity: 1 - i * 0.12 }}
-                />
-              ))}
-            </div>
-
-            {/* binding strip */}
-            <div
-              className="absolute inset-x-0 top-0 flex items-center justify-between rounded-t-[11px] px-2"
-              style={{
-                height: STRIP,
-                zIndex: 25,
-                background: `linear-gradient(180deg, color-mix(in srgb, ${accent} 84%, #fff), ${accent} 55%, color-mix(in srgb, ${accent} 80%, #000))`,
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,.4), 0 2px 4px rgba(0,0,0,.22)",
-              }}
-            >
-              <button
-                type="button"
-                className="toc-strip-btn"
-                aria-label="Put the last sheet back"
-                disabled={!!zoomKey}
-                onClick={() => putBack()}
+              {/* torn stubs */}
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0"
+                style={{
+                  top: STRIP - 2,
+                  height: STUB_H,
+                  zIndex: 22,
+                  filter: "drop-shadow(0 1px 1px rgba(0,0,0,.3))",
+                }}
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <span aria-hidden className="flex items-center gap-10 min-[760px]:gap-16">
-                {[0, 1].map((i) => (
+                {Array.from({ length: stubs }, (_, i) => (
                   <span
                     key={i}
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{
-                      background: "radial-gradient(circle at 35% 30%, #fff, #c9ccd3 45%, #7d818a)",
-                      boxShadow: "0 1px 1.5px rgba(0,0,0,.4)",
-                    }}
+                    className="toc-paper-surface absolute inset-0"
+                    style={{ clipPath: STUB_SHAPES[i], opacity: 1 - i * 0.12 }}
                   />
                 ))}
-              </span>
-              <button
-                type="button"
-                className="toc-strip-btn"
-                aria-label="Tear off this month"
-                disabled={!!zoomKey}
-                onClick={() => tearOff()}
+              </div>
+
+              {/* binding strip */}
+              <div
+                className="absolute inset-x-0 top-0 flex items-center justify-between rounded-t-[11px] px-2"
+                style={{
+                  height: STRIP,
+                  zIndex: 25,
+                  background: `linear-gradient(180deg, color-mix(in srgb, ${accent} 84%, #fff), ${accent} 55%, color-mix(in srgb, ${accent} 80%, #000))`,
+                  boxShadow: "inset 0 1px 0 rgba(255,255,255,.4), 0 2px 4px rgba(0,0,0,.22)",
+                }}
               >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+                <button
+                  type="button"
+                  className="toc-strip-btn"
+                  aria-label="Put the last sheet back"
+                  disabled={!!zoomKey}
+                  onClick={() => putBack()}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <span aria-hidden className="flex items-center gap-10 min-[760px]:gap-16">
+                  {[0, 1].map((i) => (
+                    <span
+                      key={i}
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{
+                        background: "radial-gradient(circle at 35% 30%, #fff, #c9ccd3 45%, #7d818a)",
+                        boxShadow: "0 1px 1.5px rgba(0,0,0,.4)",
+                      }}
+                    />
+                  ))}
+                </span>
+                <button
+                  type="button"
+                  className="toc-strip-btn"
+                  aria-label="Tear off this month"
+                  disabled={!!zoomKey}
+                  onClick={() => tearOff()}
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Compact Production Schedule Strip (Shoot Days + Quick Actions + Unscheduled Tray) */}
+      {hasScheduleBar && (
+        <div
+          data-testid="calendar-production-strip"
+          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-3.5 py-2.5 backdrop-blur-md space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.12em] text-[#D4AF37] mr-1">
+                <Clapperboard className="w-3.5 h-3.5" />
+                Shoot Days ({shootBlocks.length})
+              </span>
+              {shootBlocks.length === 0 ? (
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  Click any day to pin notes or schedule a shoot.
+                </span>
+              ) : (
+                shootBlocks.slice(0, 6).map((sb) => (
+                  <button
+                    key={sb.id}
+                    type="button"
+                    onClick={() => onOpenShootBlock?.(sb)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/35 bg-[#8F171B]/30 px-2.5 py-0.5 text-[11px] text-[var(--text-primary)] hover:border-[#D4AF37] cursor-pointer transition-colors"
+                  >
+                    <span className="font-mono text-[10px] text-[#D4AF37]">{sb.shoot_date}</span>
+                    <span className="truncate max-w-[120px]">{sb.title}</span>
+                    <Clock className="w-2.5 h-2.5 text-[var(--text-muted)]" />
+                    <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                      {(sb.call_time || "08:00").slice(0, 5)}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {unscheduledTasks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setUnscheduledOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  Unscheduled ({unscheduledTasks.length})
+                </button>
+              )}
+              {onNewShootBlockAt && (
+                <button
+                  type="button"
+                  onClick={() => onNewShootBlockAt(selectedKey)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#D4AF37]/45 bg-[#D4AF37]/15 px-3 py-1 text-[11px] font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/25 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" /> Shoot Day
+                </button>
+              )}
+              {onNewTaskAt && (
+                <button
+                  type="button"
+                  onClick={() => onNewTaskAt(selectedKey)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--mandali-gold)] cursor-pointer"
+                >
+                  <CalendarPlus className="w-3 h-3 text-[#D4AF37]" /> Task
+                </button>
+              )}
+            </div>
+          </div>
+
+          {unscheduledOpen && unscheduledTasks.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+              {unscheduledTasks.map((t) => (
+                <div
+                  key={t.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-2.5 pr-1 py-0.5 text-[11px]"
+                >
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: getDepartmentColor(t.department) }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onOpenTask?.(t)}
+                    className="truncate max-w-[160px] text-[var(--text-primary)] hover:underline cursor-pointer"
+                  >
+                    {t.title}
+                  </button>
+                  {onScheduleTaskDate && (
+                    <button
+                      type="button"
+                      onClick={() => void onScheduleTaskDate(t.id, selectedKey)}
+                      className="rounded-full bg-[#D4AF37]/20 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/30 cursor-pointer"
+                    >
+                      → {selectedKey.slice(5)}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

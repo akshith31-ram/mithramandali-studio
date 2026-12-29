@@ -44,7 +44,6 @@ import {
 import { EmptyState } from '@/components/shared/StudioChrome';
 import { ExpandableTabs } from '@/components/ui/ExpandableTabs';
 import { TearOffCalendar } from '@/components/ui/TearOffCalendar';
-import { ProductionCalendarView } from './ProductionCalendarView';
 import {
   GapScanModal,
   ShootBlockDrawer,
@@ -854,59 +853,46 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
           )}
 
           {viewMode === 'calendar' && (
-            <div className="space-y-4">
-              <TearOffCalendar projectId={project.id} accent="#C41E3A" />
-              <ProductionCalendarView
-              projectId={project.id}
-              tasks={filteredTasks}
-              shootBlocks={shootBlocks}
-              onScheduleTaskDate={async (taskId, dateStr, startIso, endIso, allDay) => {
-                await apiFetch(`/api/tasks/${taskId}`, {
-                  method: 'PATCH',
-                  body: JSON.stringify({
-                    due_date: dateStr,
-                    scheduled_start_iso: startIso || '',
-                    scheduled_end_iso: endIso || '',
-                    is_all_day: allDay ?? true,
-                  }),
-                });
-                toast.success(`Scheduled task for ${dateStr}`);
-                loadAll();
-              }}
-              onUpdateShootBlockTiming={async (blockId, dateStr, callTime, wrapTime) => {
-                await apiFetch(`/api/production/${project.id}/shoot-blocks/${blockId}`, {
-                  method: 'PATCH',
-                  body: JSON.stringify({
+            <div className="py-1">
+              <TearOffCalendar
+                projectId={project.id}
+                accent="#C41E3A"
+                tasks={filteredTasks}
+                shootBlocks={shootBlocks}
+                onOpenTask={(t) => setEditingTask(t)}
+                onOpenShootBlock={(b) => setEditingBlock(b)}
+                onNewShootBlockAt={(dateStr) =>
+                  setEditingBlock({
+                    title: `Shoot Day ${shootBlocks.length + 1}`,
                     shoot_date: dateStr,
-                    ...(callTime ? { call_time: callTime } : {}),
-                    ...(wrapTime ? { wrap_time: wrapTime } : {}),
-                  }),
-                });
-                toast.success(`Rescheduled Shoot Day to ${dateStr}`);
-                loadAll();
-              }}
-              onOpenTask={(t) => setEditingTask(t)}
-              onOpenShootBlock={(b) => setEditingBlock(b)}
-              onNewShootBlockAt={(dateStr) =>
-                setEditingBlock({
-                  title: `Shoot Day ${shootBlocks.length + 1}`,
-                  shoot_date: dateStr,
-                  call_time: '08:00',
-                  wrap_time: '18:00',
-                })
-              }
-              onNewTaskAt={(dateStr) =>
-                setEditingTask({
-                  title: '',
-                  department: deptFilter || 'Direction',
-                  priority: 'Medium',
-                  status: 'Not started',
-                  due_date: dateStr,
-                  assignee_name: 'Creator',
-                })
-              }
-              onSyncBlockCalendar={handleSyncBlockCalendar}
-            />
+                    call_time: '08:00',
+                    wrap_time: '18:00',
+                  })
+                }
+                onNewTaskAt={(dateStr) =>
+                  setEditingTask({
+                    title: '',
+                    department: deptFilter || 'Direction',
+                    priority: 'Medium',
+                    status: 'Not started',
+                    due_date: dateStr,
+                    assignee_name: 'Creator',
+                  })
+                }
+                onScheduleTaskDate={async (taskId, dateStr) => {
+                  await apiFetch(`/api/tasks/${taskId}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                      due_date: dateStr,
+                      scheduled_start_iso: '',
+                      scheduled_end_iso: '',
+                      is_all_day: true,
+                    }),
+                  });
+                  toast.success(`Scheduled task for ${dateStr}`);
+                  loadAll();
+                }}
+              />
             </div>
           )}
 
