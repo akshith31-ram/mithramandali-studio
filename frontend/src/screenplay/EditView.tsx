@@ -1,24 +1,51 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Minus, Plus, Sparkles, Upload, X } from 'lucide-react';
+import { Copy, Minus, Plus, Sparkles, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { SmoothCaretTextarea } from '@/components/ui/SmoothCaretField';
 import { classifyFieldKind, countSpokenVoWords, LineKind } from '@/utils/screenplayLineParser';
 import { BeatRow } from './BeatRow';
 import { SceneFxStrip } from './SceneFxStrip';
-import { computeTimeline, DEFAULT_SPEAKING_RATE } from './timecode';
+import {
+  computeTimeline,
+  DEFAULT_PROJECT_FPS,
+  DEFAULT_SPEAKING_RATE,
+  extractTeaserSpecs,
+  framesToMs,
+  msToFrames,
+} from './timecode';
 import { FxCategory, FxPosition, FxReorderUpdate, SceneFxCue } from './useFxCues';
 import { ScriptBeat } from './useBeats';
 
+const FPS_OPTIONS = [24, 25, 30, 60] as const;
+
 const QUICK_SFX_CHIPS = [
+  'Reverse Riser',
+  '2f Impact Flash',
+  'Bass Drop',
+  'Smash-Cut',
   'Reverb',
   'Rewind',
-  'Flash',
-  'Pixel Reveal',
   'Silence Drop',
-  'Bass Hit',
-  'Riser',
-  'B&W → Color',
+  'Pixel Reveal',
 ];
+
+const QUICK_PIPELINE_CHIPS = [
+  'Posterize 12 FPS',
+  'Blender 12 FPS',
+  'AE Push-In 100%→108% (24 FPS)',
+  'AI Lip-Sync',
+  '16mm Grain',
+  'Halftone Dots',
+  'B&W → Chilli Red #DD5555',
+  'Coal Black Silhouette',
+];
+
+interface BeatFlavorMap {
+  [beatId: string]: {
+    active: 1 | 2;
+    flavor2: string;
+  };
+}
 
 interface EditViewProps {
   projectId: string;
@@ -68,6 +95,22 @@ export const EditView: React.FC<EditViewProps> = ({
   onOpenPaste,
 }) => {
   const [retentionGuard, setRetentionGuard] = useState(false);
+  const [fps, setFps] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(`mm_edit_fps_${projectId}`));
+      return FPS_OPTIONS.includes(saved as (typeof FPS_OPTIONS)[number]) ? saved : DEFAULT_PROJECT_FPS;
+    } catch {
+      return DEFAULT_PROJECT_FPS;
+    }
+  });
+  const [flavors, setFlavors] = useState<BeatFlavorMap>(() => {
+    try {
+      const raw = localStorage.getItem(`mm_beat_flavors_${projectId}`);
+      return raw ? (JSON.parse(raw) as BeatFlavorMap) : {};
+    } catch {
+      return {};
+    }
+  });
   const [selectedBeatId, setSelectedBeatId] = useState<string | null>(null);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [voOverrides, setVoOverrides] = useState<Record<string, LineKind>>(() => {
@@ -87,6 +130,52 @@ export const EditView: React.FC<EditViewProps> = ({
   const [inspSfx, setInspSfx] = useState('');
   const [inspDurDraft, setInspDurDraft] = useState('');
   const [sfxChipOpen, setSfxChipOpen] = useState(false);
+  const [pipeChipOpen, setPipeChipOpen] = useState(false);
+
+  const changeFps = (nextFps: number) => {
+    setFps(nextFps);
+    try {
+      localStorage.setItem(`mm_edit_fps_${projectId}`, String(nextFps));
+    } catch {
+      // ignore
+    }
+  };
+
+  const saveFlavors = (next: BeatFlavorMap) => {
+    setFlavors(next);
+    try {
+      localStorage.setItem(`mm_beat_flavors_${projectId}`, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const applyQuickDurationMs = (ms: number) => {
+    if (!selectedBeat) return;
+    setInspDurDraft((ms / 1000).toFixed(2));
+    void onPatchBeat(selectedBeat.id, selectedBeat.rev, { duration_ms: Math.round(ms) });
+  };
+
+  const copyCutSheet = async () => {
+    const lines = timeline.entries.map((e, i) => {
+      const b = e.item;
+      const fr = msToFrames(e.computed_duration_ms, fps);
+      const fl = flavors[b.id];
+      const visualTxt = fl?.active === 2 && fl.flavor2.trim() ? `[F2] ${fl.flavor2.trim()}` : b.visual || '';
+      const header = `${e.start_tc}–${e.end_tc} (${(e.computed_duration_ms / 1000).toFixed(2)}s / ${fr}f @${fps}fps) — ${b.section || `Beat ${i + 1}`}`;
+      const body = [visualTxt, b.vo ? `VO: "${b.vo}"` : '', b.sfx ? `SFX: ${b.sfx}` : '', b.grade ? `GRADE: ${b.grade}` : '']
+        .filter(Boolean)
+        .join(' | ');
+      return body ? `${header}\n  ${body}` : header;
+    });
+    const text = `MITHRAMANDALI CUT SHEET (${fps} FPS • Total ${timeline.total_tc})\n\n${lines.join('\n\n')}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Copied frame-accurate Cut Sheet to clipboard!');
+    } catch {
+      toast.error('Clipboard blocked — copy manually.');
+    }
+  };
 
   const timeline = useMemo(
     () => computeTimeline(beats, speakingRate),
@@ -208,8 +297,8 @@ export const EditView: React.FC<EditViewProps> = ({
   const stepSelectedDuration = (deltaSec: number) => {
     if (!selectedBeat || !selectedEntry) return;
     const curSec = selectedEntry.computed_duration_ms / 1000;
-    const nextSec = Math.max(0.5, Math.round((curSec + deltaSec) * 10) / 10);
-    setInspDurDraft(nextSec.toFixed(1));
+    const nextSec = Math.max(0.08, Math.round((curSec + deltaSec) * 100) / 100);
+    setInspDurDraft(nextSec.toFixed(2));
     void onPatchBeat(selectedBeat.id, selectedBeat.rev, {
       duration_ms: Math.round(nextSec * 1000),
     });
@@ -242,7 +331,7 @@ export const EditView: React.FC<EditViewProps> = ({
           data-testid="edit-mini-timeline"
         >
           <span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)] pr-1 tabular-nums">
-            00:00.0
+            00:00.00
           </span>
           <div className="flex items-center gap-1.5 flex-1 min-w-[260px] h-11">
             {timeline.entries.map((entry, idx) => {
@@ -253,6 +342,10 @@ export const EditView: React.FC<EditViewProps> = ({
               const hasPre = bCues.some((c) => c.position === 'before');
               const hasIn = bCues.some((c) => c.position === 'during');
               const hasPost = bCues.some((c) => c.position === 'after');
+              const specs = extractTeaserSpecs(
+                [b.section, b.visual, b.sfx, b.transition, b.grade].filter(Boolean).join(' ')
+              );
+              const isIgnition = specs.isDrop || specs.isFlash || entry.computed_duration_ms <= 500;
               return (
                 <button
                   key={b.id}
@@ -262,13 +355,21 @@ export const EditView: React.FC<EditViewProps> = ({
                   className={`relative h-full min-w-[58px] rounded-xl px-2 py-1 text-left border transition-all cursor-pointer overflow-hidden flex flex-col justify-between ${
                     isSelected
                       ? 'border-[#D4AF37]/80 bg-[#D4AF37]/14 shadow-[0_0_0_1px_rgba(212,175,55,0.2)]'
-                      : 'border-white/[0.08] bg-white/[0.03] hover:border-white/[0.2] hover:bg-white/[0.05]'
+                      : isIgnition
+                        ? 'border-rose-500/45 bg-rose-500/10 hover:border-rose-400'
+                        : 'border-white/[0.08] bg-white/[0.03] hover:border-white/[0.2] hover:bg-white/[0.05]'
                   }`}
-                  title={`${entry.start_tc} • ${b.section || `Beat ${idx + 1}`} (${(entry.computed_duration_ms / 1000).toFixed(1)}s)`}
+                  title={`${entry.start_tc}–${entry.end_tc} • ${b.section || `Beat ${idx + 1}`} (${(entry.computed_duration_ms / 1000).toFixed(2)}s / ${msToFrames(entry.computed_duration_ms, fps)}f)`}
                 >
+                  {isIgnition && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-0 bottom-0 w-[2px] bg-[#DD5555]"
+                    />
+                  )}
                   {/* Top edge color-coded FX marker dots: PRE cyan, IN gold, POST crimson */}
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono text-[9px] text-[#D4AF37] tabular-nums">
+                    <span className={`font-mono text-[9px] tabular-nums ${isIgnition ? 'text-rose-300' : 'text-[#D4AF37]'}`}>
                       {entry.start_tc}
                     </span>
                     <div className="flex items-center gap-0.5 shrink-0">
@@ -284,9 +385,23 @@ export const EditView: React.FC<EditViewProps> = ({
               );
             })}
           </div>
-          <span className="shrink-0 font-mono text-[10px] font-semibold text-[var(--text-primary)] pl-1 tabular-nums">
-            {timeline.total_tc}
-          </span>
+          <div className="shrink-0 flex items-center gap-1.5 pl-1">
+            <select
+              aria-label="Project Edit FPS"
+              value={fps}
+              onChange={(e) => changeFps(Number(e.target.value))}
+              className="h-6 rounded-full border border-white/[0.1] bg-black/30 px-1.5 font-mono text-[9.5px] text-[#D4AF37] focus:outline-none cursor-pointer"
+            >
+              {FPS_OPTIONS.map((opt) => (
+                <option key={opt} value={opt} className="bg-[#111318] text-[#F5F2EB]">
+                  {opt} FPS
+                </option>
+              ))}
+            </select>
+            <span className="font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums">
+              {timeline.total_tc}
+            </span>
+          </div>
         </div>
       )}
 
@@ -331,6 +446,10 @@ export const EditView: React.FC<EditViewProps> = ({
                 totalCount={beats.length}
                 selected={entry.item.id === selectedBeat?.id}
                 startTc={entry.start_tc}
+                endTc={entry.end_tc}
+                fps={fps}
+                activeFlavor={flavors[entry.item.id]?.active || 1}
+                hasFlavorAlt={Boolean(flavors[entry.item.id]?.flavor2?.trim())}
                 computedDurationMs={entry.computed_duration_ms}
                 speakingRate={speakingRate}
                 warningMsg={warningByBeat.get(entry.item.id)}
@@ -389,14 +508,24 @@ export const EditView: React.FC<EditViewProps> = ({
 
             {/* Slim Bottom Summary Rail */}
             <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] backdrop-blur-md px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => void onAddBeat()}
-                data-testid="edit-add-beat-btn"
-                className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold bg-[#D4AF37] text-[#111215] hover:bg-[#E0BE4C] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add beat
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void onAddBeat()}
+                  data-testid="edit-add-beat-btn"
+                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold bg-[#D4AF37] text-[#111215] hover:bg-[#E0BE4C] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add beat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyCutSheet()}
+                  data-testid="edit-copy-cutsheet-btn"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium border border-white/[0.12] bg-white/[0.04] text-[var(--text-primary)] hover:border-[#D4AF37]/60 hover:text-[#D4AF37] cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> Copy Cut Sheet
+                </button>
+              </div>
 
               <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
                 <label className="inline-flex items-center gap-1.5 text-[11px] font-sans text-[var(--text-secondary)] cursor-pointer select-none">
@@ -455,7 +584,7 @@ export const EditView: React.FC<EditViewProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="rounded-full border border-[#D4AF37]/35 bg-[#D4AF37]/12 px-2.5 py-0.5 font-mono text-[10px] text-[#D4AF37] tabular-nums">
-                    {(selectedEntry.computed_duration_ms / 1000).toFixed(1)}s
+                    {(selectedEntry.computed_duration_ms / 1000).toFixed(2)}s · {msToFrames(selectedEntry.computed_duration_ms, fps)}f
                   </span>
                   <button
                     type="button"
@@ -468,25 +597,109 @@ export const EditView: React.FC<EditViewProps> = ({
                 </div>
               </div>
 
-              {/* Visual & VFX */}
+              {/* Visual & VFX + A/B Flavor Compare */}
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--text-muted)]">
-                  Visual &amp; VFX
-                </label>
-                <div className="mm-inline-cell rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2">
-                  <SmoothCaretTextarea
-                    minRows={2}
-                    value={inspVisual}
-                    onChange={(e) => setInspVisual(e.target.value)}
-                    onBlur={() => {
-                      if (inspVisual !== (selectedBeat.visual || '')) {
-                        void onPatchBeat(selectedBeat.id, selectedBeat.rev, { visual: inspVisual });
-                      }
-                    }}
-                    placeholder="Camera framing, lighting, VFX, grade…"
-                    className="bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/45 focus:outline-none leading-relaxed"
-                  />
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--text-muted)]">
+                    Visual &amp; VFX
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <div className="inline-flex rounded-full border border-white/[0.1] bg-black/25 p-0.5 text-[9.5px] font-mono">
+                      {([1, 2] as const).map((flNum) => {
+                        const cur = flavors[selectedBeat.id]?.active || 1;
+                        return (
+                          <button
+                            key={flNum}
+                            type="button"
+                            onClick={() =>
+                              saveFlavors({
+                                ...flavors,
+                                [selectedBeat.id]: {
+                                  active: flNum,
+                                  flavor2: flavors[selectedBeat.id]?.flavor2 || '',
+                                },
+                              })
+                            }
+                            className={`rounded-full px-2 py-0.5 cursor-pointer transition-colors ${
+                              cur === flNum
+                                ? 'bg-violet-500/25 text-violet-200 font-semibold'
+                                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            Flavor {flNum}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPipeChipOpen((v) => !v)}
+                      className="text-[10px] font-mono text-[#D4AF37]/80 hover:text-[#D4AF37] cursor-pointer"
+                    >
+                      {pipeChipOpen ? 'Hide' : '+ Spec'}
+                    </button>
+                  </div>
                 </div>
+                <div className="mm-inline-cell rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2">
+                  {(flavors[selectedBeat.id]?.active || 1) === 1 ? (
+                    <SmoothCaretTextarea
+                      minRows={2}
+                      value={inspVisual}
+                      onChange={(e) => setInspVisual(e.target.value)}
+                      onBlur={() => {
+                        if (inspVisual !== (selectedBeat.visual || '')) {
+                          void onPatchBeat(selectedBeat.id, selectedBeat.rev, { visual: inspVisual });
+                        }
+                      }}
+                      placeholder="Camera framing, Blender 12 FPS, AE push-in, #DD5555 grade…"
+                      className="bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/45 focus:outline-none leading-relaxed"
+                    />
+                  ) : (
+                    <SmoothCaretTextarea
+                      minRows={2}
+                      value={flavors[selectedBeat.id]?.flavor2 || ''}
+                      onChange={(e) =>
+                        saveFlavors({
+                          ...flavors,
+                          [selectedBeat.id]: {
+                            active: 2,
+                            flavor2: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="Alternate Flavor 2 cut idea (e.g. Graphic Silhouette Pop, #DD5555 halftone)…"
+                      className="bg-transparent text-xs text-violet-100 placeholder:text-violet-300/40 focus:outline-none leading-relaxed"
+                    />
+                  )}
+                </div>
+                {pipeChipOpen && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {QUICK_PIPELINE_CHIPS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => {
+                          const isF2 = (flavors[selectedBeat.id]?.active || 1) === 2;
+                          if (isF2) {
+                            const cur = (flavors[selectedBeat.id]?.flavor2 || '').trim();
+                            saveFlavors({
+                              ...flavors,
+                              [selectedBeat.id]: { active: 2, flavor2: cur ? `${cur} · ${c}` : c },
+                            });
+                          } else {
+                            const cleaned = inspVisual.trim();
+                            const next = cleaned ? `${cleaned} · ${c}` : c;
+                            setInspVisual(next);
+                            void onPatchBeat(selectedBeat.id, selectedBeat.rev, { visual: next });
+                          }
+                        }}
+                        className="rounded-full px-2 py-0.5 text-[10px] border border-cyan-400/25 bg-cyan-400/[0.06] text-cyan-200 hover:border-cyan-300 cursor-pointer"
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* SFX / Transition */}
@@ -564,10 +777,10 @@ export const EditView: React.FC<EditViewProps> = ({
                   </button>
                   <input
                     type="number"
-                    min={0.5}
-                    step={0.1}
+                    min={0.08}
+                    step={0.05}
                     value={inspDurDraft}
-                    placeholder={(selectedEntry.computed_duration_ms / 1000).toFixed(1)}
+                    placeholder={(selectedEntry.computed_duration_ms / 1000).toFixed(2)}
                     onChange={(e) => setInspDurDraft(e.target.value)}
                     onBlur={() => {
                       const raw = inspDurDraft.trim();
@@ -594,6 +807,25 @@ export const EditView: React.FC<EditViewProps> = ({
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 pt-1">
+                  {[
+                    { label: '2f', ms: framesToMs(2, fps) },
+                    { label: '5f', ms: framesToMs(5, fps) },
+                    { label: '0.5s', ms: 500 },
+                    { label: '1.0s', ms: 1000 },
+                    { label: '1.8s', ms: 1800 },
+                    { label: '2.5s', ms: 2500 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyQuickDurationMs(preset.ms)}
+                      className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 font-mono text-[9.5px] text-[var(--text-secondary)] hover:border-[#D4AF37]/60 hover:text-[#D4AF37] cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
                 {retentionGuard && selectedEntry.computed_duration_ms > 4500 && (
                   <button
