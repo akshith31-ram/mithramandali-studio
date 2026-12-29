@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Fuse from 'fuse.js';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import {
   BarChart3,
@@ -36,11 +36,6 @@ import {
   WorldItem,
 } from '@/lib/types';
 import { Badge, Button, FieldLabel, Input, Panel, SectionHeader, Select, Textarea } from '@/components/ui/primitives';
-import { GlassTabRail } from '@/components/ui/GlassTabRail';
-import {
-  buildStudioTelemetryCards,
-  StudioWarpCarousel,
-} from '@/components/ui/StudioWarpCarousel';
 import { EmptyState } from '@/components/shared/StudioChrome';
 import { ExpandableTabs } from '@/components/ui/ExpandableTabs';
 import { TearOffCalendar } from '@/components/ui/TearOffCalendar';
@@ -74,23 +69,7 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
   const [locations, setLocations] = useState<WorldItem[]>([]);
   const [audioTracks, setAudioTracks] = useState<AudioTrackItem[]>([]);
 
-  const [viewMode, setViewMode] = useState<'kanban' | 'list' | 'calendar' | 'progress'>('kanban');
-  const [telemetryView, setTelemetryView] = useState<'ring' | 'kpi'>(() => {
-    try {
-      const saved = localStorage.getItem('mm_prod_telemetry_view');
-      return saved === 'kpi' ? 'kpi' : 'ring';
-    } catch {
-      return 'ring';
-    }
-  });
-  const setTelemetryMode = (next: 'ring' | 'kpi') => {
-    setTelemetryView(next);
-    try {
-      localStorage.setItem('mm_prod_telemetry_view', next);
-    } catch {
-      // ignore
-    }
-  };
+  const [viewMode, setViewMode] = useState<'calendar' | 'kanban' | 'list' | 'progress'>('calendar');
   const [searchQuery, setSearchQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
@@ -416,9 +395,7 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
   return (
     <div className="space-y-4">
       <SectionHeader
-        eyebrow="Milestone 7 • Production Operations"
-        title={`Production Manager — ${project.title}`}
-        subtitle="Coordinate departments, schedule shoot days, track INR budget, and generate offline call sheets."
+        title={`Production — ${project.title}`}
         actions={
           <div className="flex flex-wrap items-center gap-2 relative">
             {/* Collapsed Google Tasks & Calendar Sync Pill */}
@@ -506,21 +483,21 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
             </div>
 
             <ExpandableTabs
-              activeIndex={['kanban', 'list', 'calendar', 'progress'].indexOf(viewMode)}
+              activeIndex={['calendar', 'kanban', 'list', 'progress'].indexOf(viewMode)}
               onChange={(idx) => {
                 if (idx === null) return;
-                const modes: Array<'kanban' | 'list' | 'calendar' | 'progress'> = [
+                const modes: Array<'calendar' | 'kanban' | 'list' | 'progress'> = [
+                  'calendar',
                   'kanban',
                   'list',
-                  'calendar',
                   'progress',
                 ];
                 if (modes[idx]) setViewMode(modes[idx]);
               }}
               tabs={[
+                { title: 'Calendar', icon: CalendarDays },
                 { title: 'Kanban', icon: Kanban },
                 { title: 'List', icon: List },
-                { title: 'Calendar', icon: CalendarDays },
                 { title: 'Progress', icon: BarChart3 },
               ]}
             />
@@ -628,88 +605,8 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
         }
       />
 
-      {/* Cinema Production Telemetry (3D Ring | Compact KPI Toggle) */}
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-          <span className="text-[10px] font-mono-time uppercase tracking-[0.14em] text-[var(--mandali-gold-ink)] font-semibold">
-            Cinema Production Telemetry
-          </span>
-          <GlassTabRail
-            layoutId="prod-telemetry-switch"
-            size="sm"
-            activeId={telemetryView}
-            onChange={(id) => setTelemetryMode(id as 'ring' | 'kpi')}
-            items={[
-              { id: 'ring', label: '3D Ring', testId: 'prod-telemetry-ring-btn' },
-              { id: 'kpi', label: 'Compact KPI', testId: 'prod-telemetry-kpi-btn' },
-            ]}
-          />
-        </div>
-
-        {telemetryView === 'ring' ? (
-          <StudioWarpCarousel
-            cards={buildStudioTelemetryCards({
-              readinessPct: pct,
-              scenes: scenes.length,
-              shots: shots.length,
-              audioOrBeats: audioTracks.length,
-              slateName: project.title,
-            })}
-            onCardClick={(i) => {
-              if (!onNavigate) return;
-              const routes: ModuleId[] = ['production', 'screenplay', 'shot-list', 'audio-studio'];
-              if (routes[i] && routes[i] !== 'production') onNavigate(routes[i]);
-              else setViewMode('progress');
-            }}
-            className="rounded-2xl border border-border/40"
-            style={{ maxHeight: 420 }}
-          />
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[
-              {
-                label: 'Total Tasks',
-                value: tasks.length,
-                sub: `${doneCount} completed`,
-                accent: 'var(--mandali-gold)',
-              },
-              {
-                label: 'Completion',
-                value: `${pct}%`,
-                sub: `${tasks.length - doneCount} remaining`,
-                accent: pct >= 75 ? 'var(--status-success)' : 'var(--mandali-gold)',
-              },
-              {
-                label: 'Overdue Alerts',
-                value: tasks.filter((t) => Boolean(formatDueBadge(t.due_date, t.status)?.isOverdue)).length,
-                sub: 'Needs attention',
-                accent: 'var(--status-danger)',
-              },
-              {
-                label: 'Shoot Blocks',
-                value: shootBlocks.length,
-                sub: `${Math.max(0, (telemetry?.gear_total ?? 0) - (telemetry?.gear_ready ?? 0))} gear pending`,
-                accent: 'var(--mandali-gold-ink)',
-              },
-            ].map((kpi) => (
-              <Panel key={kpi.label} className="p-3.5 flex flex-col justify-between gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-                    {kpi.label}
-                  </span>
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: kpi.accent }} />
-                </div>
-                <div className="text-2xl font-bold font-mono-time text-[var(--text-primary)] leading-none tabular-nums">
-                  {kpi.value}
-                </div>
-                <div className="text-[11px] text-[var(--text-secondary)] truncate">{kpi.sub}</div>
-              </Panel>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Search + Compact Filter Strip */}
+      {/* Search + Compact Filter Strip (shown only on Kanban & List views) */}
+      {(viewMode === 'kanban' || viewMode === 'list') && (
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-52">
@@ -790,16 +687,15 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
           )}
         </div>
       </div>
+      )}
 
       {/* Main View Canvas */}
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={viewMode}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16 }}
-        >
+      <motion.div
+        key={viewMode}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.12 }}
+      >
           {viewMode === 'kanban' && (
             <ProductionKanbanView
               tasks={filteredTasks}
@@ -910,7 +806,6 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
             />
           )}
         </motion.div>
-      </AnimatePresence>
 
       {/* Task Inspector Slide-Over Drawer */}
       {editingTask && (

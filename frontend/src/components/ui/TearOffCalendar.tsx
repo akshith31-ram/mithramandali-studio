@@ -250,6 +250,8 @@ const STYLES = `
 }
 .toc-paper{
   isolation:isolate;
+  contain:layout style paint;
+  transform:translateZ(0);
   box-shadow:0 2px 10px rgba(0,0,0,.32);
 }
 .light .toc-paper,[data-theme="light"] .toc-paper{
@@ -265,11 +267,11 @@ const STYLES = `
 .toc-enter{animation:toc-sheet-in .4s cubic-bezier(.2,.9,.25,1) both}
 @keyframes toc-sheet-in{from{transform:translateY(-12px) scale(1.045) rotate(-1deg);opacity:0}60%{opacity:1}to{transform:none;opacity:1}}
 
-.toc-layer{transform-origin:0 0;transition:transform .72s cubic-bezier(.22,.82,.2,1)}
-.toc-cell{position:relative;transition:filter .5s ease,transform .72s cubic-bezier(.22,.82,.2,1)}
-.toc-cell[data-active="true"]{transform:scale(var(--toc-k,1))}
-.toc-soft{transition:filter .5s ease}
-.toc-layer[data-zoom="true"] .toc-soft,.toc-layer[data-zoom="true"] .toc-cell:not([data-active="true"]){filter:blur(var(--toc-gb,3px))}
+.toc-layer{transform-origin:0 0;transition:transform .58s cubic-bezier(.22,.82,.2,1);will-change:transform}
+.toc-cell{position:relative;transition:transform .58s cubic-bezier(.22,.82,.2,1)}
+.toc-cell[data-active="true"]{transform:scale(var(--toc-k,1));will-change:transform}
+.toc-soft{transition:opacity .28s ease}
+.toc-layer[data-zoom="true"] .toc-soft,.toc-layer[data-zoom="true"] .toc-cell:not([data-active="true"]){opacity:.22}
 .toc-hit{position:absolute;inset:2px;border:0;padding:0;background:transparent;border-radius:12px;outline:none;cursor:pointer;transition:background-color .2s ease}
 .toc-hit:hover{background:color-mix(in srgb,var(--toc-ink) 7%,transparent)}
 .toc-hit:focus-visible{box-shadow:0 0 0 2px var(--toc-accent)}
@@ -1349,7 +1351,7 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
           style={{ top: TEAR_Y + 9 }}
         >
           <p
-            className="rounded-full border border-[var(--toc-paper-edge)] px-3.5 py-1 text-[12.5px] font-semibold tracking-[-0.01em] backdrop-blur-xl"
+            className="rounded-full border border-[var(--toc-paper-edge)] px-3.5 py-1 text-[12.5px] font-semibold tracking-[-0.01em] shadow-md"
             style={{ background: "var(--toc-ui-bg)", color: "var(--toc-ink)" }}
           >
             {zoomKey
@@ -1399,7 +1401,7 @@ const SheetFace = React.memo(function SheetFace(props: FaceProps) {
 
         <div className="absolute inset-x-0 bottom-3 flex justify-center px-2">
           <div
-            className="toc-bar flex flex-wrap items-center justify-center gap-1 rounded-full border border-[var(--toc-paper-edge)] p-1.5 shadow-[0_14px_30px_-14px_rgba(0,0,0,.55)] backdrop-blur-xl"
+            className="toc-bar flex flex-wrap items-center justify-center gap-1 rounded-full border border-[var(--toc-paper-edge)] p-1.5 shadow-[0_14px_30px_-14px_rgba(0,0,0,.55)]"
             style={{ background: "var(--toc-ui-bg)" }}
           >
             {draft ? (
@@ -2174,7 +2176,7 @@ export function TearOffCalendar({
       {hasScheduleBar && (
         <div
           data-testid="calendar-production-strip"
-          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-3.5 py-2.5 backdrop-blur-md space-y-2.5"
+          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 space-y-2.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
