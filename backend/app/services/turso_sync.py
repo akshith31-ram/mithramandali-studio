@@ -64,13 +64,18 @@ def get_runtime_mode() -> str:
 
 def get_turso_config() -> tuple[str, str]:
     raw_url = (os.environ.get("TURSO_DATABASE_URL") or "").strip().strip('"').strip("'")
-    token = (os.environ.get("TURSO_AUTH_TOKEN") or "").strip().strip('"').strip("'")
+    raw_url = "".join(raw_url.split())
     if raw_url.startswith("libsql://"):
         http_url = "https://" + raw_url[len("libsql://") :]
     elif raw_url.startswith("wss://"):
         http_url = "https://" + raw_url[len("wss://") :]
     else:
         http_url = raw_url
+
+    token = (os.environ.get("TURSO_AUTH_TOKEN") or "").strip().strip('"').strip("'")
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
+    token = "".join(token.split())
     return http_url.rstrip("/"), token
 
 
@@ -175,9 +180,11 @@ def _turso_pipeline(statements: list[tuple[str, list[Any] | None]]) -> list[dict
             "Content-Type": "application/json",
         },
         json={"requests": requests_body},
-        timeout=10.0,
+        timeout=20.0,
     )
-    resp.raise_for_status()
+    if resp.status_code >= 400:
+        detail = (resp.text or "").strip().replace("\n", " ")[:180]
+        raise RuntimeError(f"Turso HTTP {resp.status_code}: {detail}")
     payload = resp.json()
     results = payload.get("results") or []
     out: list[dict[str, Any]] = []
