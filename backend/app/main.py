@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -85,20 +86,40 @@ async def lifespan(_app: FastAPI):
     ensure_dual_script_tables()
     run_startup_backup()
     runtime = get_runtime_mode()
-    if (runtime == "cloud" or is_turso_configured()) and is_turso_configured():
-        try:
-            logger.info("Startup Turso sync/pull starting (runtime=%s)...", runtime)
-            result = await asyncio.to_thread(sync_all)
-            if result.get("ok"):
-                logger.info(
-                    "Startup Turso sync complete: pushed=%s pulled=%s",
-                    result.get("pushed_count", 0),
-                    result.get("pulled_count", 0),
-                )
-            else:
-                logger.warning("Startup Turso sync reported error: %s", result.get("error"))
-        except Exception as exc:
-            logger.warning("Startup Turso sync skipped: %s", exc)
+    if is_turso_configured():
+        if runtime == "cloud":
+            # Cloud ephemeral filesystem: hydrate from Turso BEFORE serving requests
+            try:
+                logger.info("Startup Turso sync/pull starting (runtime=cloud)...")
+                result = await asyncio.to_thread(sync_all)
+                if result.get("ok"):
+                    logger.info(
+                        "Startup Turso sync complete: pushed=%s pulled=%s",
+                        result.get("pushed_count", 0),
+                        result.get("pulled_count", 0),
+                    )
+                else:
+                    logger.warning("Startup Turso sync reported error: %s", result.get("error"))
+            except Exception as exc:
+                logger.warning("Startup Turso sync skipped: %s", exc)
+        else:
+            # Desktop local-first: NEVER block app launch on network; sync silently in background
+            def _bg_desktop_sync() -> None:
+                try:
+                    logger.info("Background Turso sync starting (runtime=desktop)...")
+                    result = sync_all()
+                    if result.get("ok"):
+                        logger.info(
+                            "Background Turso sync complete: pushed=%s pulled=%s",
+                            result.get("pushed_count", 0),
+                            result.get("pulled_count", 0),
+                        )
+                    else:
+                        logger.warning("Background Turso sync reported error: %s", result.get("error"))
+                except Exception as exc:
+                    logger.warning("Background Turso sync skipped: %s", exc)
+
+            threading.Thread(target=_bg_desktop_sync, name="turso-startup-sync", daemon=True).start()
     yield
     logger.info("Shutting down MITHRAMANDALI STUDIO API cleanly.")
 

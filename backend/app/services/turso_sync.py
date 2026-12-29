@@ -40,6 +40,7 @@ SYNC_TABLES: list[str] = [
 ]
 
 _SYNC_LOCK = threading.Lock()
+_SYNC_RUN_LOCK = threading.Lock()
 _PUSH_TIMER: threading.Timer | None = None
 _PUSH_TIMER_LOCK = threading.Lock()
 _LAST_SYNC_MONO: float | None = None
@@ -157,7 +158,10 @@ def _decode_turso_cell(cell: dict[str, Any]) -> Any:
     return cell.get("value")
 
 
-def _turso_pipeline(statements: list[tuple[str, list[Any] | None]]) -> list[dict[str, Any]]:
+def _turso_pipeline(
+    statements: list[tuple[str, list[Any] | None]],
+    client: Any = None,
+) -> list[dict[str, Any]]:
     """Lightweight Turso HTTP /v2/pipeline client using httpx (zero native wheels)."""
     import httpx
 
@@ -173,7 +177,8 @@ def _turso_pipeline(statements: list[tuple[str, list[Any] | None]]) -> list[dict
         requests_body.append({"type": "execute", "stmt": stmt})
     requests_body.append({"type": "close"})
 
-    resp = httpx.post(
+    poster = client.post if client is not None else httpx.post
+    resp = poster(
         f"{base_url}/v2/pipeline",
         headers={
             "Authorization": f"Bearer {token}",
@@ -322,7 +327,7 @@ def _make_idempotent_ddl(ddl: str) -> str:
 
 
 def sync_all() -> dict[str, Any]:
-    """Runs idempotent two-way LWW row merge across all core studio tables."""
+    """Runs idempotent two-way LWW row merge across all core studio tables (batched keep-alive)."""
     if not is_turso_configured():
         return {
             "ok": False,
@@ -333,6 +338,17 @@ def sync_all() -> dict[str, Any]:
             "error": "Turso sync is not configured.",
         }
 
+    if not _SYNC_RUN_LOCK.acquire(blocking=False):
+        with _SYNC_LOCK:
+            return {
+                "ok": True,
+                "configured": True,
+                "pushed_count": 0,
+                "pulled_count": 0,
+                "last_synced_at": _SYNC_STATE["last_synced_at"],
+                "status": "syncing",
+            }
+
     global _LAST_SYNC_MONO
     with _SYNC_LOCK:
         _SYNC_STATE["status"] = "syncing"
@@ -342,6 +358,8 @@ def sync_all() -> dict[str, Any]:
     pushed_total = 0
     pulled_total = 0
     try:
+        import httpx
+
         ensure_dual_script_tables()
         db_path = Path(app_cfg.DB_PATH)
         _ensure_first_sync_backup(db_path)
@@ -370,36 +388,49 @@ def sync_all() -> dict[str, Any]:
                     "last_synced_at": now,
                 }
 
-            # Ensure matching tables exist on Turso first
-            ddl_stmts = [(_make_idempotent_ddl(existing_tables[t]), None) for t in tables_to_sync]
-            _turso_pipeline(ddl_stmts)
-
-            # Sync each table cleanly with LWW merge
+            table_meta: list[tuple[str, list[str], list[str]]] = []
             for table in tables_to_sync:
                 info_rows = con.execute(f'PRAGMA table_info("{table}")').fetchall()
                 cols = [r["name"] for r in info_rows]
                 pk_info = sorted([(r["pk"], r["name"]) for r in info_rows if r["pk"] > 0])
                 pk_cols = [name for _, name in pk_info]
-                if not pk_cols:
-                    continue
+                if pk_cols:
+                    table_meta.append((table, cols, pk_cols))
 
-                local_rows = [dict(r) for r in con.execute(f'SELECT * FROM "{table}"').fetchall()]
-                remote_res = _turso_pipeline([(f'SELECT * FROM "{table}"', None)])
-                remote_rows = _result_to_dicts(remote_res[0]) if remote_res else []
+            with httpx.Client(timeout=20.0) as client:
+                # 1. Ensure matching tables exist on Turso (single HTTP round-trip)
+                ddl_stmts = [(_make_idempotent_ddl(existing_tables[t]), None) for t in tables_to_sync]
+                _turso_pipeline(ddl_stmts, client=client)
 
-                to_push, to_pull = merge_rows_lww(local_rows, remote_rows, pk_cols)
+                # 2. Fetch ALL synced tables from Turso in ONE batched pipeline call
+                select_stmts = [(f'SELECT * FROM "{t}"', None) for t, _, _ in table_meta]
+                remote_results = _turso_pipeline(select_stmts, client=client) if select_stmts else []
 
-                if to_pull:
-                    _upsert_local_rows(con, table, cols, pk_cols, to_pull)
+                # 3. Compute LWW merge per table, commit pulls in FK-safe order, batch all pushes
+                all_push_stmts: list[tuple[str, list[Any] | None]] = []
+                pulled_any = False
+                for idx, (table, cols, pk_cols) in enumerate(table_meta):
+                    local_rows = [dict(r) for r in con.execute(f'SELECT * FROM "{table}"').fetchall()]
+                    remote_rows = (
+                        _result_to_dicts(remote_results[idx]) if idx < len(remote_results) else []
+                    )
+                    to_push, to_pull = merge_rows_lww(local_rows, remote_rows, pk_cols)
+
+                    if to_pull:
+                        _upsert_local_rows(con, table, cols, pk_cols, to_pull)
+                        pulled_total += len(to_pull)
+                        pulled_any = True
+
+                    if to_push:
+                        all_push_stmts.extend(_upsert_remote_statements(table, cols, pk_cols, to_push))
+                        pushed_total += len(to_push)
+
+                if pulled_any:
                     con.commit()
-                    pulled_total += len(to_pull)
 
-                if to_push:
-                    push_stmts = _upsert_remote_statements(table, cols, pk_cols, to_push)
-                    # Send in chunks of 40 statements for snappy HTTP reliability
-                    for i in range(0, len(push_stmts), 40):
-                        _turso_pipeline(push_stmts[i : i + 40])
-                    pushed_total += len(to_push)
+                # Send pushed rows in chunks of 40 over the same keep-alive connection
+                for i in range(0, len(all_push_stmts), 40):
+                    _turso_pipeline(all_push_stmts[i : i + 40], client=client)
         finally:
             con.close()
 
@@ -433,6 +464,8 @@ def sync_all() -> dict[str, Any]:
             "last_synced_at": _SYNC_STATE["last_synced_at"],
             "error": err_msg,
         }
+    finally:
+        _SYNC_RUN_LOCK.release()
 
 
 def schedule_background_push(delay_sec: float = 1.5) -> None:
