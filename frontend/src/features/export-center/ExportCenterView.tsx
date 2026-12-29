@@ -24,7 +24,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiFetch, formatBytes } from '@/lib/api';
+import { apiFetch, formatBytes, studioFetch } from '@/lib/api';
 import { getSyncBadgeInfo, useProjectWorkspace } from '@/lib/googleWorkspace';
 import {
   ExportPreflightReport,
@@ -298,7 +298,7 @@ export const ExportCenterView: React.FC<Props> = ({ project, onRestored, onGoPro
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const res = await fetch('/api/exports/restore/inspect', { method: 'POST', body: fd });
+      const res = await studioFetch('/api/exports/restore/inspect', { method: 'POST', body: fd });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.detail || `Archive inspection failed (${res.status})`);

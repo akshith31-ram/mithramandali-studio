@@ -42,7 +42,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { apiFetch, formatBytes } from '@/lib/api';
+import { apiFetch, formatBytes, studioFetch } from '@/lib/api';
 import { useProjectWorkspace } from '@/lib/googleWorkspace';
 import {
   AssetFolderItem,
@@ -371,7 +371,7 @@ export const AssetsView: React.FC<Props> = ({ project, onNavigate, onGoProjects 
   const refVideoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    fetch('/api/capabilities')
+    studioFetch('/api/capabilities')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setSceneDetectReady(Boolean(d.scenedetect));
@@ -386,7 +386,7 @@ export const AssetsView: React.FC<Props> = ({ project, onNavigate, onGoProjects 
       const fd = new FormData();
       fd.append('project_id', project.id);
       fd.append('file', file);
-      const resp = await fetch('/api/media/detect-scenes', { method: 'POST', body: fd });
+      const resp = await studioFetch('/api/media/detect-scenes', { method: 'POST', body: fd });
       if (resp.status === 501) {
         const info = await resp.json().catch(() => ({}));
         toast.info(info.hint || 'pip install scenedetect[opencv]');

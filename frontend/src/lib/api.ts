@@ -136,6 +136,23 @@ function emitSaveActivity(delta: number): void {
   );
 }
 
+/**
+ * Low-level cloud-aware fetch helper returning raw Response (for blobs, text exports, and 501 checks).
+ * Automatically resolves VITE_API_BASE_URL / Render default, attaches X-Studio-Pin, and triggers PIN modal on 401.
+ */
+export async function studioFetch(url: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers || {});
+  const pin = getStudioPin();
+  if (pin && !headers.has('X-Studio-Pin')) {
+    headers.set('X-Studio-Pin', pin);
+  }
+  const resp = await fetch(resolveApiUrl(url), { ...init, headers });
+  if (resp.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mm:pin-required'));
+  }
+  return resp;
+}
+
 export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || 'GET').toUpperCase();
   const isWrite = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';

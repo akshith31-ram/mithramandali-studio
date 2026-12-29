@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Mic, MicOff, Square, Trash2, Check, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/primitives';
+import { studioFetch } from '@/lib/api';
 
 interface VoiceSparkRecorderProps {
   disabled?: boolean;
@@ -68,7 +69,7 @@ export const VoiceSparkRecorder: React.FC<VoiceSparkRecorderProps> = ({
   const [transcribing, setTranscribing] = useState(false);
 
   useEffect(() => {
-    fetch('/api/capabilities')
+    studioFetch('/api/capabilities')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setWhisperAvailable(Boolean(d.whisper));
@@ -252,7 +253,7 @@ export const VoiceSparkRecorder: React.FC<VoiceSparkRecorderProps> = ({
     try {
       const fd = new FormData();
       fd.append('file', recordedBlob, `dictation.${recordedExt}`);
-      const resp = await fetch('/api/media/transcribe', { method: 'POST', body: fd });
+      const resp = await studioFetch('/api/media/transcribe', { method: 'POST', body: fd });
       if (resp.status === 501) {
         const info = await resp.json().catch(() => ({}));
         setErrorMsg(info.hint || 'pip install faster-whisper (requires CUDA 12 + cuDNN 9 for GPU)');

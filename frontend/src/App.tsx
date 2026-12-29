@@ -57,6 +57,7 @@ import { LiquidButton, LiquidGlassFilterDefs } from '@/components/ui/LiquidGlass
 import { GlobalSmoothCaretOverlay } from '@/components/ui/GlobalSmoothCaretOverlay';
 import { StudioPinLock } from '@/components/StudioPinLock';
 import { CloudSyncPill } from '@/components/CloudSyncPill';
+import { ModuleErrorBoundary } from '@/components/ModuleErrorBoundary';
 import { LimelightNav } from '@/components/ui/LimelightNav';
 import {
   emitMusePulse,
@@ -1066,6 +1067,7 @@ export const App: React.FC = () => {
                   onRetryWakeup={() => void retryCloudLoad()}
                 />
               )}
+              <ModuleErrorBoundary moduleKey={activeModule}>
               <Suspense fallback={null}>
               {activeModule === 'projects' && (
                 <ProjectsView
@@ -1192,6 +1194,7 @@ export const App: React.FC = () => {
                 />
               )}
               </Suspense>
+              </ModuleErrorBoundary>
             </motion.div>
           </main>
 

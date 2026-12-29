@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { studioFetch } from '@/lib/api';
 import { countWords, DEFAULT_SPEAKING_RATE } from './timecode';
 
 export interface RehearseLine {
@@ -57,7 +58,7 @@ export const RehearseOverlay: React.FC<RehearseOverlayProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    fetch('/api/capabilities')
+    studioFetch('/api/capabilities')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setTtsReady(Boolean(d.tts));
@@ -79,7 +80,7 @@ export const RehearseOverlay: React.FC<RehearseOverlayProps> = ({
     }
     setTtsLoading(true);
     try {
-      const resp = await fetch('/api/media/tts', {
+      const resp = await studioFetch('/api/media/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: joined.slice(0, 1200), voice: ttsVoice }),

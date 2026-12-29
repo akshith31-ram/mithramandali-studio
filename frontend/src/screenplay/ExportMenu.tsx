@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Download, Film, Loader2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, FieldLabel, Input } from '@/components/ui/primitives';
-import { fetchRuntimeHealth } from '@/lib/api';
+import { fetchRuntimeHealth, studioFetch } from '@/lib/api';
 
 export interface StudioCapabilities {
   ffmpeg: boolean;
@@ -52,7 +52,7 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
   useEffect(() => {
     if (!open) return;
     fetchRuntimeHealth().then((h) => setGpuAvailable(h.gpu_available));
-    fetch('/api/capabilities')
+    studioFetch('/api/capabilities')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data) setCaps(data as StudioCapabilities);
@@ -94,7 +94,7 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
   const handleDualExport = async (fmt: 'csv' | 'print' | 'srt' | 'ae_jsx' | 'otio' | 'edl') => {
     setOpen(false);
     try {
-      const resp = await fetch(`/api/projects/${projectId}/export`, {
+      const resp = await studioFetch(`/api/projects/${projectId}/export`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ format: fmt, part_id: partId, speaking_rate: speakingRate }),
@@ -137,7 +137,7 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
     }
     setOpen(false);
     try {
-      const resp = await fetch(`/api/projects/${projectId}/animatic`, {
+      const resp = await studioFetch(`/api/projects/${projectId}/animatic`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ aspect, part_id: partId, speaking_rate: speakingRate }),
@@ -155,7 +155,7 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
       if (pollRef.current !== null) window.clearInterval(pollRef.current);
       pollRef.current = window.setInterval(async () => {
         try {
-          const jr = await fetch(`/api/jobs/${job_id}`);
+          const jr = await studioFetch(`/api/jobs/${job_id}`);
           if (!jr.ok) return;
           const job = (await jr.json()) as {
             status: string;
