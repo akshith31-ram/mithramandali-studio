@@ -99,6 +99,62 @@ def ensure_dual_script_tables(db_path: Path | None = None) -> dict[str, str]:
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (project_id, date_key)
             );
+
+            CREATE TABLE IF NOT EXISTS edit_markers (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                timecode_sec REAL NOT NULL,
+                label TEXT NOT NULL,
+                marker_type TEXT DEFAULT 'beat',
+                color TEXT DEFAULT '#E11D2E',
+                notes TEXT DEFAULT '',
+                updated_at TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_edit_markers_project_tc
+                ON edit_markers(project_id, timecode_sec);
+
+            CREATE TABLE IF NOT EXISTS edit_timeline_clips (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                track TEXT NOT NULL DEFAULT 'V1',
+                label TEXT NOT NULL,
+                shot_code TEXT DEFAULT '',
+                source_path TEXT DEFAULT '',
+                media_type TEXT DEFAULT 'video',
+                start_sec REAL NOT NULL DEFAULT 0.0,
+                duration_sec REAL NOT NULL DEFAULT 2.0,
+                trim_in_sec REAL DEFAULT 0.0,
+                trim_out_sec REAL DEFAULT 0.0,
+                speed REAL DEFAULT 1.0,
+                fps_mode TEXT DEFAULT '24fps',
+                tool_tag TEXT DEFAULT '',
+                camera_spec TEXT DEFAULT '',
+                fx_notes TEXT DEFAULT '',
+                status TEXT DEFAULT 'planned',
+                color TEXT DEFAULT '#C41E3A',
+                order_index INTEGER DEFAULT 0,
+                updated_at TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_edit_clips_project_track
+                ON edit_timeline_clips(project_id, track, start_sec);
+
+            CREATE TABLE IF NOT EXISTS edit_blueprint_items (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                section_type TEXT NOT NULL,
+                title TEXT NOT NULL,
+                category TEXT DEFAULT '',
+                file_ref TEXT DEFAULT '',
+                details TEXT DEFAULT '',
+                is_done INTEGER DEFAULT 0,
+                order_index INTEGER DEFAULT 0,
+                updated_at TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_edit_blueprint_project_sec
+                ON edit_blueprint_items(project_id, section_type, order_index);
             """
         )
         con.commit()
@@ -112,4 +168,7 @@ def ensure_dual_script_tables(db_path: Path | None = None) -> dict[str, str]:
         "commits_table": "script_outline_commits",
         "fx_cues_table": "scene_fx_cues",
         "calendar_notes_table": "calendar_notes",
+        "edit_markers_table": "edit_markers",
+        "edit_timeline_clips_table": "edit_timeline_clips",
+        "edit_blueprint_items_table": "edit_blueprint_items",
     }

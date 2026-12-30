@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Minus, Plus, Sparkles, Upload, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Copy, Film, ListChecks, Minus, Plus, Sparkles, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { SmoothCaretTextarea } from '@/components/ui/SmoothCaretField';
 import { classifyFieldKind, countSpokenVoWords, LineKind } from '@/utils/screenplayLineParser';
+import { EditStudioBundle, editStudioApi } from '@/lib/editStudioApi';
+import { EditTimelineStudio } from './edit-studio/EditTimelineStudio';
+import { MasterBlueprintPanel } from './edit-studio/MasterBlueprintPanel';
 import { BeatRow } from './BeatRow';
 import { SceneFxStrip } from './SceneFxStrip';
 import {
@@ -95,6 +98,32 @@ export const EditView: React.FC<EditViewProps> = ({
   onOpenPaste,
 }) => {
   const [retentionGuard, setRetentionGuard] = useState(false);
+  const [studioMode, setStudioMode] = useState<'timeline' | 'blueprint' | 'beat_fx'>('timeline');
+  const [studioBundle, setStudioBundle] = useState<EditStudioBundle | null>(null);
+  const [studioLoading, setStudioLoading] = useState(false);
+  const [externalJump, setExternalJump] = useState<{ sec: number; clipId?: string; nonce: number } | null>(null);
+
+  const refreshEditStudio = useCallback(async () => {
+    if (!projectId) return;
+    setStudioLoading(true);
+    try {
+      const data = await editStudioApi.getBundle(projectId);
+      setStudioBundle(data);
+    } catch {
+      // keep existing UI usable offline
+    } finally {
+      setStudioLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    void refreshEditStudio();
+  }, [refreshEditStudio]);
+
+  const handleJumpToTime = useCallback((sec: number, clipId?: string) => {
+    setStudioMode('timeline');
+    setExternalJump({ sec, clipId, nonce: Date.now() });
+  }, []);
   const [fps, setFps] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem(`mm_edit_fps_${projectId}`));
@@ -308,6 +337,64 @@ export const EditView: React.FC<EditViewProps> = ({
 
   return (
     <div className="space-y-4 pb-10" data-testid="screenplay-edit-view">
+      {/* Focused Edit Studio Mode Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-black/35 p-1 backdrop-blur-md"
+          data-testid="edit-studio-mode-switcher"
+        >
+          {(
+            [
+              { id: 'timeline', label: 'Video Timeline', Icon: Film },
+              { id: 'blueprint', label: 'Master Blueprint', Icon: ListChecks },
+              { id: 'beat_fx', label: 'Beat FX (Script)', Icon: Sparkles },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = studioMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setStudioMode(id)}
+                data-testid={`edit-mode-${id}`}
+                className={`inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#D4AF37] text-[#111215] font-semibold shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[#F5F2EB]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+        {studioLoading && (
+          <span className="text-[10px] font-mono text-[var(--text-muted)]">Syncing edit studio…</span>
+        )}
+      </div>
+
+      {studioMode === 'timeline' ? (
+        <EditTimelineStudio
+          projectId={projectId}
+          fps={studioBundle?.fps || fps}
+          markers={studioBundle?.markers || []}
+          clips={studioBundle?.clips || []}
+          sceneDetectAvailable={Boolean(studioBundle?.scene_detect_available)}
+          onRefresh={refreshEditStudio}
+          externalJump={externalJump}
+        />
+      ) : studioMode === 'blueprint' ? (
+        <MasterBlueprintPanel
+          projectId={projectId}
+          fps={studioBundle?.fps || fps}
+          clips={studioBundle?.clips || []}
+          blueprintItems={studioBundle?.blueprint_items || []}
+          onRefresh={refreshEditStudio}
+          onJumpToTime={handleJumpToTime}
+        />
+      ) : (
+        <div className="space-y-4">
       {/* Legacy AV Script Import Banner */}
       {legacyAvRows.length > 0 && beats.length === 0 && (
         <div className="rounded-xl border border-[#D4AF37]/40 bg-white/[0.03] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -870,6 +957,8 @@ export const EditView: React.FC<EditViewProps> = ({
               )}
             </aside>
           )}
+        </div>
+      )}
         </div>
       )}
     </div>

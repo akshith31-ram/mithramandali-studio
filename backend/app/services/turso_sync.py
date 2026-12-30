@@ -11,10 +11,13 @@ from typing import Any
 import app.config as app_cfg
 from app.services.dual_script_db import ensure_dual_script_tables
 
-# Core studio tables synced cleanly in closed, FK-safe topological order (all 37 studio domain tables)
+# Core studio tables synced cleanly in closed, FK-safe topological order (all 40 studio domain tables)
 SYNC_TABLES: list[str] = [
     "calendar_notes",
     "projects",
+    "edit_markers",
+    "edit_timeline_clips",
+    "edit_blueprint_items",
     "scene_fx_cues",
     "script_beat_shots",
     "script_beats",

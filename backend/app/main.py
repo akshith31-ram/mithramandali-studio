@@ -21,6 +21,7 @@ from app.routers import (
     assets_exports_search,
     audio_timeline,
     calendar_notes,
+    edit_studio,
     exports_center,
     google_workspace,
     media_tools,
@@ -185,6 +186,7 @@ app.include_router(startup_backup.router)
 app.include_router(media_tools.router)
 app.include_router(script_beats.router)
 app.include_router(calendar_notes.router)
+app.include_router(edit_studio.router)
 app.include_router(sync.router)
 
 
