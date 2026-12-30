@@ -591,15 +591,25 @@ def import_blueprint(project_id: str, payload: ImportBlueprintPayload) -> dict[s
                 items_added += 1
                 continue
 
-            # Markdown table rows `| col1 | col2 | ... |`
+            # Markdown table rows `| col1 | col2 | ... |` OR tab-separated rows from Google Docs / Notion / Excel
+            cells: list[str] | None = None
+            is_sep_row = False
             if line.startswith("|") and line.endswith("|"):
                 cells = [c.strip() for c in line.strip("|").split("|")]
-                # Skip separator row `|---|---|`
-                if all(re.match(r"^:?-{2,}:?$", c.replace(" ", "")) for c in cells if c):
+                is_sep_row = all(re.match(r"^:?-{2,}:?$", c.replace(" ", "")) for c in cells if c)
+            elif "\t" in raw and len([c for c in raw.split("\t") if c.strip()]) >= 3:
+                cells = [c.strip() for c in raw.split("\t")]
+
+            if cells is not None:
+                if is_sep_row:
                     continue
                 if not table_headers:
-                    table_headers = [c.lower() for c in cells]
-                    continue
+                    first_join = " ".join(c.lower() for c in cells)
+                    if any(k in first_join for k in ("scene", "time", "action", "camera", "tool")):
+                        table_headers = [c.lower() for c in cells]
+                        continue
+                    # No explicit header row — use default 5-column mapping
+                    table_headers = ["scene", "time", "action", "camera", "tool"]
 
                 def _col(names: tuple[str, ...], fallback_idx: int) -> str:
                     for n in names:
@@ -611,7 +621,7 @@ def import_blueprint(project_id: str, payload: ImportBlueprintPayload) -> dict[s
                 shot_code = _col(("scene", "shot", "code", "#"), 0)
                 time_cell = _col(("time", "tc", "duration"), 1)
                 action_cell = _col(("action", "visual", "description", "beat"), 2)
-                camera_cell = _col(("camera", "lens", "rig", "framing"), 3)
+                camera_cell = _col(("camera", "lens", "rig", "framing", "setup"), 3)
                 tool_cell = _col(("tool", "soft", "pipeline", "fx"), 4)
 
                 start_sec, dur_sec = _parse_time_range(time_cell, cursor_sec)
@@ -619,8 +629,8 @@ def import_blueprint(project_id: str, payload: ImportBlueprintPayload) -> dict[s
 
                 fps_mode = "12fps" if "12" in (tool_cell + action_cell).lower() else "24fps"
                 combined_low = f"{action_cell} {tool_cell} {shot_code}".lower()
-                track = "V2" if any(k in combined_low for k in ("title", "flash", "overlay", "v2")) else "V1"
-                color = "#D4AF37" if track == "V2" else "#C41E3A"
+                track = "V1"
+                color = "#D4AF37" if "title" in combined_low else "#C41E3A"
 
                 max_clip_ord += 1
                 con.execute(
@@ -629,13 +639,13 @@ def import_blueprint(project_id: str, payload: ImportBlueprintPayload) -> dict[s
                         id, project_id, track, label, shot_code, source_path, media_type,
                         start_sec, duration_sec, trim_in_sec, trim_out_sec, speed,
                         fps_mode, tool_tag, camera_spec, fx_notes, status, color, order_index, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, '', 'video', ?, ?, 0.0, 0.0, 1.0, ?, ?, ?, '', 'planned', ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, '', 'video', ?, ?, 0.0, 0.0, 1.0, ?, ?, ?, ?, 'planned', ?, ?, ?)
                     """,
                     (
                         str(uuid.uuid4()), project_id, track,
-                        (action_cell[:90] or shot_code or "Shot"), shot_code[:24],
+                        (action_cell[:1000] or shot_code or "Shot"), shot_code[:32],
                         round(start_sec, 3), round(dur_sec, 3), fps_mode,
-                        tool_cell[:60], camera_cell[:120], color, max_clip_ord, now,
+                        tool_cell[:120], camera_cell[:500], time_cell[:160], color, max_clip_ord, now,
                     ),
                 )
                 clips_added += 1

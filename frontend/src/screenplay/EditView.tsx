@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Film, ListChecks, Minus, Plus, Sparkles, Upload, X } from 'lucide-react';
+import { Copy, ExternalLink, Minus, Plus, Sparkles, Table2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { SmoothCaretTextarea } from '@/components/ui/SmoothCaretField';
 import { classifyFieldKind, countSpokenVoWords, LineKind } from '@/utils/screenplayLineParser';
 import { EditStudioBundle, editStudioApi } from '@/lib/editStudioApi';
-import { EditTimelineStudio } from './edit-studio/EditTimelineStudio';
 import { MasterBlueprintPanel } from './edit-studio/MasterBlueprintPanel';
 import { BeatRow } from './BeatRow';
 import { SceneFxStrip } from './SceneFxStrip';
@@ -77,6 +76,7 @@ interface EditViewProps {
   onReorderBeats: (orderedIds: string[]) => Promise<void>;
   onCommitOutline: (parsedBeats: Partial<ScriptBeat>[], requestId: string) => Promise<unknown>;
   onOpenPaste: () => void;
+  onOpenTimeline?: () => void;
 }
 
 export const EditView: React.FC<EditViewProps> = ({
@@ -96,12 +96,12 @@ export const EditView: React.FC<EditViewProps> = ({
   onReorderBeats,
   onCommitOutline,
   onOpenPaste,
+  onOpenTimeline,
 }) => {
   const [retentionGuard, setRetentionGuard] = useState(false);
-  const [studioMode, setStudioMode] = useState<'timeline' | 'blueprint' | 'beat_fx'>('timeline');
+  const [studioMode, setStudioMode] = useState<'sheet' | 'beat_fx'>('sheet');
   const [studioBundle, setStudioBundle] = useState<EditStudioBundle | null>(null);
   const [studioLoading, setStudioLoading] = useState(false);
-  const [externalJump, setExternalJump] = useState<{ sec: number; clipId?: string; nonce: number } | null>(null);
 
   const refreshEditStudio = useCallback(async () => {
     if (!projectId) return;
@@ -119,11 +119,6 @@ export const EditView: React.FC<EditViewProps> = ({
   useEffect(() => {
     void refreshEditStudio();
   }, [refreshEditStudio]);
-
-  const handleJumpToTime = useCallback((sec: number, clipId?: string) => {
-    setStudioMode('timeline');
-    setExternalJump({ sec, clipId, nonce: Date.now() });
-  }, []);
   const [fps, setFps] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem(`mm_edit_fps_${projectId}`));
@@ -337,7 +332,7 @@ export const EditView: React.FC<EditViewProps> = ({
 
   return (
     <div className="space-y-4 pb-10" data-testid="screenplay-edit-view">
-      {/* Focused Edit Studio Mode Switcher */}
+      {/* Focused Edit Section Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-black/35 p-1 backdrop-blur-md"
@@ -345,8 +340,7 @@ export const EditView: React.FC<EditViewProps> = ({
         >
           {(
             [
-              { id: 'timeline', label: 'Video Timeline', Icon: Film },
-              { id: 'blueprint', label: 'Master Blueprint', Icon: ListChecks },
+              { id: 'sheet', label: 'Edit Sheet', Icon: Table2 },
               { id: 'beat_fx', label: 'Beat FX (Script)', Icon: Sparkles },
             ] as const
           ).map(({ id, label, Icon }) => {
@@ -369,29 +363,29 @@ export const EditView: React.FC<EditViewProps> = ({
             );
           })}
         </div>
-        {studioLoading && (
-          <span className="text-[10px] font-mono text-[var(--text-muted)]">Syncing edit studio…</span>
-        )}
+        <div className="flex items-center gap-2">
+          {studioLoading && (
+            <span className="text-[10px] font-mono text-[var(--text-muted)]">Syncing…</span>
+          )}
+          {onOpenTimeline && (
+            <button
+              type="button"
+              onClick={onOpenTimeline}
+              className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full border border-white/10 bg-white/[0.03] text-[10.5px] text-zinc-300 hover:border-sky-400/50 hover:text-sky-200 cursor-pointer"
+            >
+              Full Timeline <ExternalLink className="w-3 h-3" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {studioMode === 'timeline' ? (
-        <EditTimelineStudio
-          projectId={projectId}
-          fps={studioBundle?.fps || fps}
-          markers={studioBundle?.markers || []}
-          clips={studioBundle?.clips || []}
-          sceneDetectAvailable={Boolean(studioBundle?.scene_detect_available)}
-          onRefresh={refreshEditStudio}
-          externalJump={externalJump}
-        />
-      ) : studioMode === 'blueprint' ? (
+      {studioMode === 'sheet' ? (
         <MasterBlueprintPanel
           projectId={projectId}
           fps={studioBundle?.fps || fps}
           clips={studioBundle?.clips || []}
           blueprintItems={studioBundle?.blueprint_items || []}
           onRefresh={refreshEditStudio}
-          onJumpToTime={handleJumpToTime}
         />
       ) : (
         <div className="space-y-4">

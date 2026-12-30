@@ -845,6 +845,7 @@ export const ScreenplayView: React.FC<Props> = ({
           onReorderBeats={dualBeats.reorderBeats}
           onCommitOutline={dualBeats.commitOutline}
           onOpenPaste={() => setPasteOutlineOpen(true)}
+          onOpenTimeline={onNavigate ? () => onNavigate('timeline') : undefined}
         />
       ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
