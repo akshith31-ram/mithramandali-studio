@@ -93,6 +93,8 @@ interface Props {
   savingIndicator?: 'idle' | 'saving' | 'saved';
   currentTaskStatus?: string;
   onMarkTaskCompleted?: () => void;
+  compact?: boolean;
+  headerTitle?: string;
 }
 
 export const InteractiveSubtaskChecklist: React.FC<Props> = ({
@@ -101,12 +103,23 @@ export const InteractiveSubtaskChecklist: React.FC<Props> = ({
   savingIndicator = 'idle',
   currentTaskStatus,
   onMarkTaskCompleted,
+  compact = false,
+  headerTitle = 'Execution Steps',
 }) => {
   const [newText, setNewText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
+  const [dragArmedId, setDragArmedId] = useState<string | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
+
+  const copyAllSteps = () => {
+    const plain = checklist
+      .map((c, idx) => `${c.done ? '[x]' : '[ ]'} ${idx + 1}. ${c.text}`)
+      .join('\n');
+    void navigator.clipboard?.writeText(plain);
+    toast.success(`Copied ${checklist.length} step${checklist.length === 1 ? '' : 's'}`);
+  };
 
   const doneCount = useMemo(() => checklist.filter((c) => c.done).length, [checklist]);
   const totalCount = checklist.length;
@@ -207,13 +220,17 @@ export const InteractiveSubtaskChecklist: React.FC<Props> = ({
   };
 
   return (
-    <div className="p-3.5 rounded-xl border border-white/[0.09] bg-[#0B0D12] space-y-3">
+    <div
+      className={`${
+        compact ? 'p-2.5 space-y-2' : 'p-4 space-y-3'
+      } rounded-xl border border-white/[0.09] bg-[#0B0D12] select-text`}
+    >
       {/* Header + Progress Count + Bulk Micro-Actions */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-zinc-300">
-              Execution Steps
+              {headerTitle}
             </span>
             <span
               className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums border ${
@@ -233,7 +250,15 @@ export const InteractiveSubtaskChecklist: React.FC<Props> = ({
           </div>
 
           {totalCount > 0 && (
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={copyAllSteps}
+                title="Copy all steps to clipboard"
+                className="inline-flex items-center gap-1 h-6 px-2 rounded-full border border-white/10 bg-white/[0.04] text-[10px] text-zinc-300 hover:border-[#D4AF37] hover:text-[#D4AF37] cursor-pointer"
+              >
+                <Copy className="w-2.5 h-2.5" /> Copy All
+              </button>
               {hasSplittable && (
                 <button
                   type="button"
@@ -313,12 +338,17 @@ export const InteractiveSubtaskChecklist: React.FC<Props> = ({
             return (
               <div
                 key={item.id}
-                draggable={!isEditing}
+                draggable={!isEditing && dragArmedId === item.id}
                 onDragStart={(e) => {
+                  if (dragArmedId !== item.id) {
+                    e.preventDefault();
+                    return;
+                  }
                   setDragIdx(idx);
                   e.dataTransfer.effectAllowed = 'move';
                 }}
                 onDragOver={(e) => {
+                  if (dragIdx === null) return;
                   e.preventDefault();
                   if (overIdx !== idx) setOverIdx(idx);
                 }}
@@ -330,12 +360,16 @@ export const InteractiveSubtaskChecklist: React.FC<Props> = ({
                   if (dragIdx !== null && dragIdx !== idx) moveItem(dragIdx, idx);
                   setDragIdx(null);
                   setOverIdx(null);
+                  setDragArmedId(null);
                 }}
                 onDragEnd={() => {
                   setDragIdx(null);
                   setOverIdx(null);
+                  setDragArmedId(null);
                 }}
-                className={`group relative rounded-xl border p-2.5 transition-all ${
+                className={`group relative rounded-xl border ${
+                  compact ? 'p-2' : 'p-3'
+                } transition-all ${
                   isDropTarget
                     ? 'border-[#D4AF37] bg-[#D4AF37]/10 ring-1 ring-[#D4AF37]/50'
                     : item.done
@@ -343,11 +377,16 @@ export const InteractiveSubtaskChecklist: React.FC<Props> = ({
                       : 'border-white/[0.08] bg-white/[0.025] hover:border-white/[0.16] hover:bg-white/[0.04]'
                 } ${dragIdx === idx ? 'opacity-45 scale-[0.99]' : ''}`}
               >
-                <div className="flex items-start gap-2">
-                  {/* Drag Grip */}
+                <div className="flex items-start gap-2.5">
+                  {/* Drag Grip (ONLY grabbing this handle enables drag, so text selects & copies freely!) */}
                   <div
-                    title="Drag to reorder"
-                    className="mt-1 text-zinc-600 group-hover:text-zinc-400 cursor-grab active:cursor-grabbing shrink-0"
+                    onMouseDown={() => setDragArmedId(item.id)}
+                    onMouseUp={() => setDragArmedId(null)}
+                    onMouseLeave={() => {
+                      if (dragIdx === null) setDragArmedId(null);
+                    }}
+                    title="Drag handle to reorder"
+                    className="mt-1 text-zinc-600 group-hover:text-zinc-400 cursor-grab active:cursor-grabbing shrink-0 select-none"
                   >
                     <GripVertical className="w-3.5 h-3.5" />
                   </div>
@@ -407,12 +446,14 @@ export const InteractiveSubtaskChecklist: React.FC<Props> = ({
                           setEditingId(item.id);
                           setEditDraft(item.text);
                         }}
-                        title="Double-click to edit"
-                        className={`text-[12px] leading-relaxed font-telugu break-words ${
+                        title="Select text to copy • Double-click to edit"
+                        className={`${
+                          compact ? 'text-[11.5px]' : 'text-[13px]'
+                        } leading-relaxed font-telugu break-words select-text cursor-text ${
                           item.done ? 'line-through text-zinc-500' : 'text-zinc-100'
                         }`}
                       >
-                        <span className="inline-block mr-1.5 font-mono text-[10px] text-zinc-500 tabular-nums">
+                        <span className="inline-block mr-1.5 font-mono text-[10px] text-zinc-500 tabular-nums select-none">
                           {String(idx + 1).padStart(2, '0')}
                         </span>
                         {renderInteractiveStepText(item.text)}
@@ -433,7 +474,18 @@ export const InteractiveSubtaskChecklist: React.FC<Props> = ({
                             </button>
                           )}
                         </div>
-                        <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center gap-0.5 opacity-65 group-hover:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(item.text);
+                              toast.success('Step copied!');
+                            }}
+                            title="Copy step text"
+                            className="h-6 w-6 rounded-md hover:bg-white/10 text-zinc-400 hover:text-sky-300 flex items-center justify-center cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => {

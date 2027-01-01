@@ -610,24 +610,26 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
         }
       />
 
-      {/* 3D Cinema Production Telemetry Ring (above active view canvas) */}
-      <StudioWarpCarousel
-        cards={buildStudioTelemetryCards({
-          readinessPct: pct,
-          scenes: scenes.length,
-          shots: shots.length,
-          audioOrBeats: audioTracks.length,
-          slateName: project.title,
-        })}
-        onCardClick={(i) => {
-          if (!onNavigate) return;
-          const routes: ModuleId[] = ['production', 'screenplay', 'shot-list', 'audio-studio'];
-          if (routes[i] && routes[i] !== 'production') onNavigate(routes[i]);
-          else setViewMode('progress');
-        }}
-        className="rounded-2xl border border-border/40"
-        style={{ maxHeight: 420 }}
-      />
+      {/* 3D Cinema Production Telemetry Ring (Calendar sub-tab ONLY) */}
+      {viewMode === 'calendar' && (
+        <StudioWarpCarousel
+          cards={buildStudioTelemetryCards({
+            readinessPct: pct,
+            scenes: scenes.length,
+            shots: shots.length,
+            audioOrBeats: audioTracks.length,
+            slateName: project.title,
+          })}
+          onCardClick={(i) => {
+            if (!onNavigate) return;
+            const routes: ModuleId[] = ['production', 'screenplay', 'shot-list', 'audio-studio'];
+            if (routes[i] && routes[i] !== 'production') onNavigate(routes[i]);
+            else setViewMode('progress');
+          }}
+          className="rounded-2xl border border-border/40"
+          style={{ maxHeight: 420 }}
+        />
+      )}
 
       {/* Search + Compact Filter Strip (shown only on Kanban & List views) */}
       {(viewMode === 'kanban' || viewMode === 'list') && (
@@ -728,6 +730,10 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
               onMoveOrReorder={handleKanbanReorder}
               onQuickCreate={handleQuickCreateInColumn}
               onToggleComplete={handleToggleComplete}
+              onInlineUpdate={async (taskId, patch) => {
+                await apiFetch(`/api/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(patch) });
+                loadAll();
+              }}
               onOpenTask={(t) => setEditingTask(t)}
               onDeleteTask={handleDeleteTask}
               onNavigate={onNavigate}
@@ -819,6 +825,11 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
           {viewMode === 'progress' && (
             <ProductionProgressView
               telemetry={telemetry}
+              tasks={tasks}
+              onInlineUpdate={async (taskId, patch) => {
+                await apiFetch(`/api/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(patch) });
+                loadAll();
+              }}
               onFilterDepartment={(dept) => {
                 setDeptFilter(dept);
                 setViewMode('kanban');

@@ -4,6 +4,8 @@ import { useSortable } from '@dnd-kit/react/sortable';
 import {
   CalendarClock,
   Check,
+  ChevronDown,
+  ChevronRight,
   GripVertical,
   Link2,
   Package,
@@ -11,8 +13,10 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { ModuleId, ProductionTaskItem } from '@/lib/types';
 import { Badge, Button, Input, Panel } from '@/components/ui/primitives';
+import { InteractiveSubtaskChecklist } from './InteractiveSubtaskChecklist';
 import {
   formatDueBadge,
   getDepartmentColor,
@@ -29,6 +33,7 @@ interface CardProps {
   index: number;
   canDrag: boolean;
   onToggleComplete: (task: ProductionTaskItem) => void;
+  onInlineUpdate?: (taskId: string, patch: Partial<ProductionTaskItem>) => Promise<void>;
   onOpenTask: (task: ProductionTaskItem) => void;
   onDeleteTask: (task: ProductionTaskItem) => void;
   onNavigate?: (mod: ModuleId) => void;
@@ -40,10 +45,12 @@ const SortableTaskCard: React.FC<CardProps> = ({
   index,
   canDrag,
   onToggleComplete,
+  onInlineUpdate,
   onOpenTask,
   onDeleteTask,
   onNavigate,
 }) => {
+  const [subOpen, setSubOpen] = useState(false);
   const { ref, handleRef, isDragging } = useSortable({
     id: task.id,
     index,
@@ -131,19 +138,50 @@ const SortableTaskCard: React.FC<CardProps> = ({
         )}
       </div>
 
-      {/* Subtask progress bar */}
+      {/* Interactive Expandable Subtasks */}
       {checklist.length > 0 && (
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-            <span>Subtasks</span>
-            <span className="tabular-nums">{chkDone}/{checklist.length}</span>
-          </div>
-          <div className="h-1 rounded-full bg-[var(--bg-surface)] overflow-hidden">
-            <div
-              className="h-full bg-[var(--mandali-gold)] transition-all"
-              style={{ width: `${Math.round((chkDone / checklist.length) * 100)}%` }}
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => setSubOpen((v) => !v)}
+            className="w-full space-y-1 cursor-pointer text-left group/sub"
+          >
+            <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)] group-hover/sub:text-[#D4AF37]">
+              <span className="inline-flex items-center gap-1">
+                {subOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                Subtasks
+              </span>
+              <span className="tabular-nums font-mono">{chkDone}/{checklist.length}</span>
+            </div>
+            <div className="h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+              <div
+                className="h-full transition-all"
+                style={{
+                  width: `${Math.round((chkDone / checklist.length) * 100)}%`,
+                  background: chkDone === checklist.length ? '#10B981' : 'var(--mandali-gold)',
+                }}
+              />
+            </div>
+          </button>
+          {subOpen && (
+            <InteractiveSubtaskChecklist
+              checklist={checklist}
+              compact
+              headerTitle="Steps"
+              currentTaskStatus={task.status}
+              onChange={(next) => {
+                if (onInlineUpdate) {
+                  void onInlineUpdate(task.id, { checklist_json: JSON.stringify(next) });
+                }
+              }}
+              onMarkTaskCompleted={() => {
+                if (onInlineUpdate) {
+                  void onInlineUpdate(task.id, { status: 'Completed' });
+                  toast.success(`"${task.title}" marked Completed!`);
+                }
+              }}
             />
-          </div>
+          )}
         </div>
       )}
 
@@ -193,6 +231,7 @@ interface ColumnProps {
   canDrag: boolean;
   onQuickCreate: (status: string, title: string) => Promise<void>;
   onToggleComplete: (task: ProductionTaskItem) => void;
+  onInlineUpdate?: (taskId: string, patch: Partial<ProductionTaskItem>) => Promise<void>;
   onOpenTask: (task: ProductionTaskItem) => void;
   onDeleteTask: (task: ProductionTaskItem) => void;
   onNavigate?: (mod: ModuleId) => void;
@@ -204,6 +243,7 @@ const KanbanColumn: React.FC<ColumnProps> = ({
   canDrag,
   onQuickCreate,
   onToggleComplete,
+  onInlineUpdate,
   onOpenTask,
   onDeleteTask,
   onNavigate,
@@ -259,6 +299,7 @@ const KanbanColumn: React.FC<ColumnProps> = ({
               index={idx}
               canDrag={canDrag}
               onToggleComplete={onToggleComplete}
+              onInlineUpdate={onInlineUpdate}
               onOpenTask={onOpenTask}
               onDeleteTask={onDeleteTask}
               onNavigate={onNavigate}
@@ -310,6 +351,7 @@ interface KanbanProps {
   onMoveOrReorder: (orderedIds: string[], movedTaskId?: string, newStatus?: string) => Promise<void>;
   onQuickCreate: (status: string, title: string) => Promise<void>;
   onToggleComplete: (task: ProductionTaskItem) => void;
+  onInlineUpdate?: (taskId: string, patch: Partial<ProductionTaskItem>) => Promise<void>;
   onOpenTask: (task: ProductionTaskItem) => void;
   onDeleteTask: (task: ProductionTaskItem) => void;
   onNavigate?: (mod: ModuleId) => void;
@@ -322,6 +364,7 @@ export const ProductionKanbanView: React.FC<KanbanProps> = ({
   onMoveOrReorder,
   onQuickCreate,
   onToggleComplete,
+  onInlineUpdate,
   onOpenTask,
   onDeleteTask,
   onNavigate,
@@ -380,6 +423,7 @@ export const ProductionKanbanView: React.FC<KanbanProps> = ({
             canDrag={!isFiltered}
             onQuickCreate={onQuickCreate}
             onToggleComplete={onToggleComplete}
+            onInlineUpdate={onInlineUpdate}
             onOpenTask={onOpenTask}
             onDeleteTask={onDeleteTask}
             onNavigate={onNavigate}

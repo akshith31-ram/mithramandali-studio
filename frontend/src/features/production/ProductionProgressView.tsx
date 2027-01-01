@@ -20,12 +20,16 @@ import {
   PackageCheck,
   PauseCircle,
 } from 'lucide-react';
-import { ProductionTelemetry } from '@/lib/types';
+import { ProductionTaskItem, ProductionTelemetry } from '@/lib/types';
 import { Badge, Panel } from '@/components/ui/primitives';
-import { STATUS_COLORS } from './productionUtils';
+import { toast } from 'sonner';
+import { parseChecklist, STATUS_COLORS } from './productionUtils';
+import { InteractiveSubtaskChecklist } from './InteractiveSubtaskChecklist';
 
 interface Props {
   telemetry: ProductionTelemetry | null;
+  tasks?: ProductionTaskItem[];
+  onInlineUpdate?: (taskId: string, patch: Partial<ProductionTaskItem>) => Promise<void>;
   onFilterDepartment: (dept: string) => void;
   onJumpToTask: (taskId: string) => void;
 }
@@ -58,9 +62,15 @@ const StatusTooltip = ({ active, payload }: TooltipContentProps) => {
 
 export const ProductionProgressView: React.FC<Props> = ({
   telemetry,
+  tasks = [],
+  onInlineUpdate,
   onFilterDepartment,
   onJumpToTask,
 }) => {
+  const tasksWithSubtasks = React.useMemo(
+    () => tasks.filter((t) => parseChecklist(t.checklist_json).length > 0),
+    [tasks]
+  );
   if (!telemetry) {
     return (
       <Panel className="p-8 text-center text-xs text-[var(--text-muted)]">
@@ -284,6 +294,41 @@ export const ProductionProgressView: React.FC<Props> = ({
           )}
         </Panel>
       </div>
+
+      {/* Live Interactive Execution Steps across tasks */}
+      {tasksWithSubtasks.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-0.5">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              Live Execution Checklists ({tasksWithSubtasks.length})
+            </h3>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Check off, drag-reorder, split, or copy steps right here
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-3">
+            {tasksWithSubtasks.map((t) => (
+              <InteractiveSubtaskChecklist
+                key={t.id}
+                checklist={parseChecklist(t.checklist_json)}
+                headerTitle={t.title}
+                currentTaskStatus={t.status}
+                onChange={(next) => {
+                  if (onInlineUpdate) {
+                    void onInlineUpdate(t.id, { checklist_json: JSON.stringify(next) });
+                  }
+                }}
+                onMarkTaskCompleted={() => {
+                  if (onInlineUpdate) {
+                    void onInlineUpdate(t.id, { status: 'Completed' });
+                    toast.success(`"${t.title}" marked Completed!`);
+                  }
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -13,13 +13,18 @@ import {
   ArrowUpDown,
   CalendarPlus,
   Check,
+  ChevronDown,
+  ChevronRight,
   Columns3,
+  Copy,
   Edit3,
   Link2,
   Trash2,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { ModuleId, ProductionTaskItem } from '@/lib/types';
 import { Badge, Button, Panel } from '@/components/ui/primitives';
+import { InteractiveSubtaskChecklist } from './InteractiveSubtaskChecklist';
 import {
   ALL_DEPARTMENTS,
   formatDueBadge,
@@ -89,6 +94,13 @@ export const ProductionListView: React.FC<Props> = ({
   const [colMenuOpen, setColMenuOpen] = useState(false);
   const [groupBy, setGroupBy] = useState<'none' | 'department' | 'status' | 'due'>('none');
   const [bulkDate, setBulkDate] = useState('');
+  // Expand the first task with subtasks automatically when there are 1–2 tasks so steps are big & visible immediately
+  const [expandedIds, setExpandedIds] = useState<string[]>(() => {
+    const withSub = tasks.filter((t) => parseChecklist(t.checklist_json).length > 0);
+    return withSub.length > 0 && tasks.length <= 2 ? [withSub[0].id] : [];
+  });
+  const toggleExpand = (id: string) =>
+    setExpandedIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
   const allChecked = tasks.length > 0 && selectedIds.length === tasks.length;
 
@@ -144,16 +156,32 @@ export const ProductionListView: React.FC<Props> = ({
           sortFn: 'alphanumeric',
           cell: (ctx) => {
             const t = ctx.row.original;
+            const hasSub = parseChecklist(t.checklist_json).length > 0;
+            const isExp = expandedIds.includes(t.id);
             return (
-              <button
-                type="button"
-                onClick={() => onEditTask(t)}
-                className={`text-left font-semibold font-telugu hover:text-[var(--mandali-gold-ink)] cursor-pointer ${
-                  t.status === 'Completed' ? 'line-through text-[var(--text-muted)]' : 'text-[var(--text-primary)]'
-                }`}
-              >
-                {t.title}
-              </button>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => toggleExpand(t.id)}
+                  title={isExp ? 'Collapse steps' : hasSub ? 'Expand execution steps' : 'Expand / Add steps'}
+                  className={`h-6 w-6 rounded-md flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                    isExp
+                      ? 'bg-[#D4AF37]/20 text-[#D4AF37]'
+                      : 'text-zinc-500 hover:text-[#D4AF37] hover:bg-white/[0.06]'
+                  }`}
+                >
+                  {isExp ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEditTask(t)}
+                  className={`text-left font-semibold font-telugu select-text hover:text-[var(--mandali-gold-ink)] cursor-pointer ${
+                    t.status === 'Completed' ? 'line-through text-[var(--text-muted)]' : 'text-[var(--text-primary)]'
+                  }`}
+                >
+                  {t.title}
+                </button>
+              </div>
             );
           },
         }),
@@ -239,10 +267,39 @@ export const ProductionListView: React.FC<Props> = ({
           id: 'subtasks',
           header: () => 'Subtasks',
           cell: (ctx) => {
-            const chk = parseChecklist(ctx.row.original.checklist_json);
-            if (!chk.length) return <span className="text-[var(--text-muted)]">—</span>;
+            const t = ctx.row.original;
+            const chk = parseChecklist(t.checklist_json);
+            const isExp = expandedIds.includes(t.id);
+            if (!chk.length) {
+              return (
+                <button
+                  type="button"
+                  onClick={() => toggleExpand(t.id)}
+                  className="rounded-full border border-dashed border-white/15 px-2 py-0.5 text-[10.5px] text-zinc-500 hover:border-[#D4AF37] hover:text-[#D4AF37] cursor-pointer"
+                >
+                  + Steps
+                </button>
+              );
+            }
             const done = chk.filter((c) => c.done).length;
-            return <span className="font-mono tabular-nums">{done}/{chk.length}</span>;
+            const allDone = done === chk.length;
+            return (
+              <button
+                type="button"
+                onClick={() => toggleExpand(t.id)}
+                title="Click to expand/collapse interactive execution steps"
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums cursor-pointer transition-colors ${
+                  isExp
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#D4AF37]'
+                    : allDone
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-white/15 bg-white/[0.04] text-zinc-200 hover:border-[#D4AF37]/60'
+                }`}
+              >
+                <span>{done}/{chk.length}</span>
+                {isExp ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+              </button>
+            );
           },
         }),
         columnHelper.display({
@@ -296,6 +353,17 @@ export const ProductionListView: React.FC<Props> = ({
             const t = ctx.row.original;
             return (
               <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(t.title);
+                    toast.success('Copied task title!');
+                  }}
+                  title="Copy Task Title"
+                >
+                  <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                </Button>
                 <Button size="sm" variant="ghost" onClick={() => onSyncCalendar(t)} title="Push to Google Calendar">
                   <CalendarPlus className="w-3.5 h-3.5 text-[var(--mandali-gold)]" />
                 </Button>
@@ -310,7 +378,7 @@ export const ProductionListView: React.FC<Props> = ({
           },
         }),
       ]),
-    [allChecked, selectedIds, tasks]
+    [allChecked, selectedIds, tasks, expandedIds]
   );
 
   const table = useTable(
@@ -498,15 +566,40 @@ export const ProductionListView: React.FC<Props> = ({
                       </td>
                     </tr>
                   )}
-                  {grp.rows.map((row) => (
-                    <tr key={row.id} className="hover:bg-[var(--bg-elevated)]/35">
-                      {row.getVisibleCells().map((cell) => (
-                        <td key={cell.id} className="p-3 align-middle">
-                          <table.FlexRender cell={cell} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
+                  {grp.rows.map((row) => {
+                    const t = row.original;
+                    const isExp = expandedIds.includes(t.id);
+                    const chk = parseChecklist(t.checklist_json);
+                    return (
+                      <React.Fragment key={row.id}>
+                        <tr className={`hover:bg-[var(--bg-elevated)]/35 ${isExp ? 'bg-[var(--bg-elevated)]/25' : ''}`}>
+                          {row.getVisibleCells().map((cell) => (
+                            <td key={cell.id} className="p-3 align-middle">
+                              <table.FlexRender cell={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                        {isExp && (
+                          <tr className="bg-black/35">
+                            <td colSpan={table.getVisibleLeafColumns().length} className="px-4 py-3.5">
+                              <InteractiveSubtaskChecklist
+                                checklist={chk}
+                                headerTitle={`${t.title} — Execution Steps`}
+                                currentTaskStatus={t.status}
+                                onChange={(next) => {
+                                  void onInlineUpdate(t.id, { checklist_json: JSON.stringify(next) });
+                                }}
+                                onMarkTaskCompleted={() => {
+                                  void onInlineUpdate(t.id, { status: 'Completed' });
+                                  toast.success(`"${t.title}" marked Completed!`);
+                                }}
+                              />
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                 </React.Fragment>
               ))}
             </tbody>
