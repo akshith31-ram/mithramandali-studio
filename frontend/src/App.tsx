@@ -784,7 +784,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Main Content Column (Edge-to-Edge Content Scrolls Underneath Separated Floating Capsules) */}
-        <div className="relative flex-1 flex flex-col min-w-0 h-full overflow-hidden z-10">
+        <div className="relative flex-1 flex flex-col min-w-0 h-full overflow-hidden">
           {/* Progressive Soft Scroll Edge Blur Strip (scrollEdgeEffectStyle .soft) */}
           {!zenMode && <div aria-hidden="true" className="lg-scroll-edge-top" />}
 
@@ -1010,7 +1010,7 @@ export const App: React.FC = () => {
           {/* Edge-to-Edge Scrollable Viewport (stable scrollbar gutter prevents horizontal header jitter) */}
           <main
             style={{ scrollbarGutter: 'stable' }}
-            className={`relative z-10 flex-1 overflow-y-auto px-2 lg:px-4 ${
+            className={`relative flex-1 overflow-y-auto px-2 lg:px-4 ${
               zenMode
                 ? 'pt-4 pb-6'
                 : PROJECT_SCOPED_MODULES.has(activeModule) && activeModule !== 'projects'

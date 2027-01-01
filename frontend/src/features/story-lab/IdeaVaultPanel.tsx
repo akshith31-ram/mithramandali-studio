@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DragDropProvider, useDroppable } from '@dnd-kit/react';
 import { useSortable } from '@dnd-kit/react/sortable';
 import { move } from '@dnd-kit/helpers';
@@ -1929,15 +1930,16 @@ export const IdeaVaultPanel: React.FC<Props> = ({
       </div>
 
       {/* Edit / Detail Slide-Over Drawer */}
-      <AnimatePresence>
-        {editingIdea && (
-          <div className="fixed inset-0 z-50 bg-black/70 flex justify-end">
-            <motion.div
-              initial={{ opacity: 0, x: 32 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 32 }}
-              transition={{ duration: 0.16 }}
-              className="h-full w-full max-w-xl bg-[var(--bg-surface)] border-l border-[var(--border-strong)] p-5 overflow-y-auto space-y-4 shadow-2xl"
+      {editingIdea &&
+        createPortal(
+          <AnimatePresence>
+            <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex justify-end">
+              <motion.div
+                initial={{ opacity: 0, x: 32 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 32 }}
+                transition={{ duration: 0.16 }}
+                className="h-full w-full max-w-xl bg-[#101218] [.light_&]:bg-[#FAF7F2] border-l border-[var(--border-strong)] p-5 overflow-y-auto space-y-4 shadow-2xl"
               onPaste={(e) => {
                 if (!project || !editingIdea) return;
                 const items = e.clipboardData?.items;
@@ -2155,10 +2157,11 @@ export const IdeaVaultPanel: React.FC<Props> = ({
                   </Button>
                 </div>
               </form>
-            </motion.div>
-          </div>
+              </motion.div>
+            </div>
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 };

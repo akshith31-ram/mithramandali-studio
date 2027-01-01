@@ -1,4 +1,5 @@
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CinemaPaletteStrip } from '@/components/shared/CinemaPaletteStrip';
 import {
   Cloud,
@@ -247,8 +248,8 @@ export const AssetInspectorDrawer: React.FC<Props> = ({
         role: 'reference',
       }));
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex justify-end">
+  return createPortal(
+    <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex justify-end">
       <Panel className="w-full max-w-2xl h-full rounded-none border-l border-[var(--border-strong)] flex flex-col">
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 bg-[var(--bg-elevated)]/50">
@@ -600,6 +601,7 @@ export const AssetInspectorDrawer: React.FC<Props> = ({
           </div>
         </div>
       </Panel>
-    </div>
+    </div>,
+    document.body
   );
 };

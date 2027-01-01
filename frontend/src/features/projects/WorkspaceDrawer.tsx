@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
 import {
@@ -116,9 +117,9 @@ export const WorkspaceDrawer: React.FC<Props> = ({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex justify-end"
+      className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex justify-end"
       onClick={onClose}
     >
       <div
@@ -362,6 +363,7 @@ export const WorkspaceDrawer: React.FC<Props> = ({
           </div>
         </Panel>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Fuse from 'fuse.js';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
@@ -891,9 +892,10 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
       )}
 
       {/* Confirmed Gmail Draft Modal */}
-      {emailModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <Panel className="w-full max-w-md p-5 space-y-3 text-xs">
+      {emailModal &&
+        createPortal(
+          <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <Panel className="w-full max-w-md p-5 space-y-3 text-xs">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
               <h3 className="text-sm font-semibold">Draft Crew Call-Sheet Email</h3>
               <button type="button" onClick={() => setEmailModal(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
@@ -961,8 +963,9 @@ export const ProductionView: React.FC<Props> = ({ project, onNavigate, onGoProje
               </Button>
             </div>
           </Panel>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 };

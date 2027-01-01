@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Clapperboard, Copy, Film, Minus, Plus, Trash2, Unlink, X } from 'lucide-react';
 import {
@@ -103,18 +104,18 @@ export const BeatInspectorDrawer: React.FC<Props> = ({
     }
   };
 
-  return (
+  return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[1px]">
+      <div className="fixed inset-0 z-[120] flex justify-end bg-black/75 backdrop-blur-sm">
         <div className="flex-1" onClick={onClose} />
         <motion.aside
           initial={{ x: 420, opacity: 0.7 }}
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: 420, opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="w-full max-w-xl h-full overflow-y-auto bg-[var(--bg-surface)] border-l border-[var(--border-strong)] shadow-2xl flex flex-col"
+          className="w-full max-w-xl h-full overflow-y-auto bg-[#101218] [.light_&]:bg-[#FAF7F2] border-l border-[var(--border-strong)] shadow-2xl flex flex-col"
         >
-          <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3.5 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]">
+          <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3.5 bg-[#101218] [.light_&]:bg-[#FAF7F2] border-b border-[var(--border-subtle)]">
             <div className="flex items-center gap-2 min-w-0">
               <span
                 className="w-2.5 h-6 rounded-full shrink-0"
@@ -569,6 +570,7 @@ export const BeatInspectorDrawer: React.FC<Props> = ({
           </form>
         </motion.aside>
       </div>
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };

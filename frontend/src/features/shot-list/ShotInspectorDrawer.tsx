@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -292,8 +293,8 @@ export const ShotInspectorDrawer: React.FC<ShotInspectorDrawerProps> = ({
     }
   });
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-[2px]">
+  return createPortal(
+    <div className="fixed inset-0 z-[120] flex justify-end bg-black/75 backdrop-blur-sm">
       <div
         data-testid="shot-inspector-drawer"
         className="flex h-full w-full max-w-2xl flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl"
@@ -852,6 +853,7 @@ export const ShotInspectorDrawer: React.FC<ShotInspectorDrawerProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

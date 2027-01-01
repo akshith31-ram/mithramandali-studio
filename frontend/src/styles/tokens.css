@@ -795,3 +795,24 @@ textarea:focus-visible {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Global Opaque Surface & Layering Guarantee for Floating Drawers & Modals */
+.fixed.inset-0 > .std-panel,
+.fixed.inset-0 > .glass-panel,
+.fixed.inset-0 > [data-testid*="drawer"],
+.fixed.inset-0 > div.h-full {
+  background: #101218 !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+}
+
+html[data-theme="light"] .fixed.inset-0 > .std-panel,
+html[data-theme="light"] .fixed.inset-0 > .glass-panel,
+html[data-theme="light"] .fixed.inset-0 > [data-testid*="drawer"],
+html[data-theme="light"] .fixed.inset-0 > div.h-full,
+.light .fixed.inset-0 > .std-panel,
+.light .fixed.inset-0 > .glass-panel,
+.light .fixed.inset-0 > [data-testid*="drawer"],
+.light .fixed.inset-0 > div.h-full {
+  background: #faf7f2 !important;
+  box-shadow: 0 24px 64px rgba(24, 20, 16, 0.24);
+}

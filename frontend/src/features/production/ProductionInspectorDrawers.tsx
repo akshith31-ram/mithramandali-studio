@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -220,8 +221,8 @@ export const TaskInspectorDrawer: React.FC<TaskDrawerProps> = ({
     setChecklist(copy);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex justify-end">
+  return createPortal(
+    <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex justify-end">
       <Panel className="w-full max-w-lg h-full rounded-none border-l border-[var(--border-strong)] flex flex-col">
         <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-elevated)]/50">
           <div className="flex items-center gap-2">
@@ -417,7 +418,8 @@ export const TaskInspectorDrawer: React.FC<TaskDrawerProps> = ({
           </div>
         </form>
       </Panel>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -515,8 +517,8 @@ export const ShootBlockDrawer: React.FC<ShootBlockDrawerProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
       <Panel className="w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -641,7 +643,8 @@ export const ShootBlockDrawer: React.FC<ShootBlockDrawerProps> = ({
           </div>
         </form>
       </Panel>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -683,8 +686,8 @@ export const GapScanModal: React.FC<GapScanModalProps> = ({ project, onClose, on
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
       <Panel className="w-full max-w-xl max-h-[85vh] flex flex-col overflow-hidden">
         <div className="px-5 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
           <h3 className="text-sm font-semibold">Slate Gap Scan — Suggested Prep Tasks</h3>
@@ -727,6 +730,7 @@ export const GapScanModal: React.FC<GapScanModalProps> = ({ project, onClose, on
           )}
         </div>
       </Panel>
-    </div>
+    </div>,
+    document.body
   );
 };
