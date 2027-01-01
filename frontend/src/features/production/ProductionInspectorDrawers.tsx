@@ -4,14 +4,10 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
-  ArrowDown,
-  ArrowUp,
   CalendarPlus,
-  Check,
   Copy,
   Download,
   Mail,
-  Plus,
   Printer,
   Trash2,
   X,
@@ -36,6 +32,7 @@ import {
   TASK_PRIORITIES,
   TASK_STATUSES,
 } from './productionUtils';
+import { InteractiveSubtaskChecklist } from './InteractiveSubtaskChecklist';
 
 const taskSchema = z.object({
   title: z.string().trim().min(1, 'Task title is required').max(200),
@@ -114,7 +111,7 @@ export const TaskInspectorDrawer: React.FC<TaskDrawerProps> = ({
   const [checklist, setChecklist] = useState<TaskChecklistItem[]>(() =>
     parseChecklist(task.checklist_json)
   );
-  const [newSubtask, setNewSubtask] = useState('');
+  const [chkSaveState, setChkSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [saving, setSaving] = useState(false);
 
   const resolveEntityMeta = (key: string) => {
@@ -205,20 +202,24 @@ export const TaskInspectorDrawer: React.FC<TaskDrawerProps> = ({
     }
   });
 
-  const addSubtaskItem = () => {
-    const txt = newSubtask.trim();
-    if (!txt) return;
-    setChecklist((prev) => [...prev, { id: `chk_${Date.now()}`, text: txt, done: false }]);
-    setNewSubtask('');
-  };
-
-  const moveChecklist = (idx: number, delta: number) => {
-    const target = idx + delta;
-    if (target < 0 || target >= checklist.length) return;
-    const copy = [...checklist];
-    const [item] = copy.splice(idx, 1);
-    copy.splice(target, 0, item);
-    setChecklist(copy);
+  const handleChecklistChange = (next: TaskChecklistItem[], persistNow = false) => {
+    setChecklist(next);
+    if (persistNow && task.id) {
+      setChkSaveState('saving');
+      void apiFetch(`/api/tasks/${task.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ checklist_json: JSON.stringify(next) }),
+      })
+        .then(async () => {
+          setChkSaveState('saved');
+          await onSaved();
+          window.setTimeout(() => setChkSaveState((cur) => (cur === 'saved' ? 'idle' : cur)), 1600);
+        })
+        .catch(() => {
+          setChkSaveState('idle');
+          toast.error('Could not auto-save checklist step');
+        });
+    }
   };
 
   return createPortal(
@@ -319,57 +320,22 @@ export const TaskInspectorDrawer: React.FC<TaskDrawerProps> = ({
           </div>
 
           {/* Interactive Subtask Checklist */}
-          <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-2">
-            <div className="flex items-center justify-between">
-              <FieldLabel>Subtask Checklist ({checklist.filter((c) => c.done).length}/{checklist.length})</FieldLabel>
-            </div>
-            <div className="space-y-1.5">
-              {checklist.map((item, idx) => (
-                <div key={item.id} className="flex items-center gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setChecklist((prev) => prev.map((c, i) => (i === idx ? { ...c, done: !c.done } : c)))
-                    }
-                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 cursor-pointer ${
-                      item.done ? 'bg-emerald-500 border-emerald-500 text-[#0c1015]' : 'border-[var(--border-strong)]'
-                    }`}
-                  >
-                    {item.done && <Check className="w-3 h-3 stroke-[2.5]" />}
-                  </button>
-                  <span className={`flex-1 font-telugu ${item.done ? 'line-through text-[var(--text-muted)]' : ''}`}>
-                    {item.text}
-                  </span>
-                  <button type="button" onClick={() => moveChecklist(idx, -1)} className="p-0.5 text-[var(--text-muted)] cursor-pointer"><ArrowUp className="w-3 h-3" /></button>
-                  <button type="button" onClick={() => moveChecklist(idx, 1)} className="p-0.5 text-[var(--text-muted)] cursor-pointer"><ArrowDown className="w-3 h-3" /></button>
-                  <button
-                    type="button"
-                    onClick={() => setChecklist((prev) => prev.filter((_, i) => i !== idx))}
-                    className="p-0.5 text-[var(--text-muted)] hover:text-[var(--status-danger)] cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
-            </div>
-            <div className="flex gap-1.5">
-              <Input
-                value={newSubtask}
-                onChange={(e) => setNewSubtask(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addSubtaskItem();
-                  }
-                }}
-                placeholder="Add checklist step..."
-                className="h-8 text-xs font-telugu"
-              />
-              <Button type="button" size="sm" variant="secondary" onClick={addSubtaskItem}>
-                <Plus className="w-3.5 h-3.5" /> Add
-              </Button>
-            </div>
-          </div>
+          <InteractiveSubtaskChecklist
+            checklist={checklist}
+            onChange={handleChecklistChange}
+            savingIndicator={chkSaveState}
+            currentTaskStatus={form.watch('status')}
+            onMarkTaskCompleted={() => {
+              form.setValue('status', 'Completed', { shouldDirty: true });
+              toast.success('Status set to Completed!');
+              if (task.id) {
+                void apiFetch(`/api/tasks/${task.id}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ status: 'Completed' }),
+                }).then(() => onSaved());
+              }
+            }}
+          />
 
           {/* Gear / Budget */}
           <div className="grid grid-cols-3 gap-2.5 items-end">
